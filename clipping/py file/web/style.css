@@ -512,12 +512,8 @@ body[data-view="edit"] .studio-only { display: none !important; }
 .feed .none { color: var(--text-3); padding: var(--s-4); text-align: center; margin: auto; }
 
 /* --- setup list --- */
-.checks { display: grid; gap: 2px; }
-.ck { display: grid; grid-template-columns: 18px 1fr auto; gap: var(--s-2); align-items: start; padding: 6px 4px; border-radius: 3px; }
-.ck .ic { margin-top: 1px; }
-.ck.ok .ic { color: var(--ok); } .ck.bad .ic { color: var(--warn); } .ck.bad.required .ic { color: var(--danger); }
-.ck .need { font-size: 11px; color: var(--text-3); }
-.ck .fix { grid-column: 2 / 4; font-size: var(--fs-12); color: var(--text-3); overflow-wrap: anywhere; }
+.setup-state { display: flex; gap: var(--s-2); align-items: center; padding: 4px; }
+.setup-state.ok .ic { color: var(--ok); } .setup-state.warn .ic { color: var(--warn); } .setup-state.bad .ic { color: var(--danger); }
 
 /* --- forms in cards --- */
 .form-row { display: grid; grid-template-columns: 1fr 90px; gap: var(--s-2); }

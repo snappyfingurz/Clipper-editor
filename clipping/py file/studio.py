@@ -553,7 +553,12 @@ def run_setup():
     script = CW_ROOT / "setup.ps1"
     if not script.exists():
         raise RuntimeError("setup.ps1 is missing from the ClipWatcher folder.")
-    subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+    py = sys.executable.replace("'", "''")
+    cmd = (f"& '{str(script).replace(chr(39), chr(39) * 2)}'; "
+           f"& '{py}' -m pip install --upgrade \"opencv-python-headless<5\"; "
+           "Write-Host ''; Write-Host 'All done. You can go back to Shorts studio; this window closes in 15 seconds.' -ForegroundColor Green; "
+           "Start-Sleep 15")
+    subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-Command", cmd],
                      cwd=str(CW_ROOT), creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 

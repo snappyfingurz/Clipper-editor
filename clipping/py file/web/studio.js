@@ -74,9 +74,9 @@ function buildWatch() {
             h('span', { class: 'dim', style: 'font-size:12px' }, 'moments'), h('span', { id: 'vodBtns' }))),
         h('div', { class: 'card' },
           h('h2', {}, 'Setup', h('span', { class: 'grow' }),
-            btn('Check again', () => loadChecks(true), { ic: 'refresh' }),
-            btn('Run setup', runSetup, { ic: 'import', hint: 'Installs streamlink, ffmpeg, Whisper and the rest in a PowerShell window (setup.ps1). Safe to run again.' })),
-          h('div', { class: 'checks', id: 'checks' }, h('p', { class: 'hint' }, 'Checking…')))),
+            btn('Check', () => loadChecks(true), { ic: 'refresh', hint: 'See if this PC is ready' }),
+            btn('Set up', runSetup, { ic: 'import', hint: 'Installs everything the app needs. Safe to run again.' })),
+          h('div', { class: 'setup-state', id: 'checks' }, h('span', { class: 'hint' }, 'Checking…')))),
       h('div', { class: 'card feed-card' },
         h('h2', {}, 'Activity', h('span', { class: 'grow' }),
           h('div', { class: 'seg sm', role: 'radiogroup', 'aria-label': 'What to show' },
@@ -260,18 +260,40 @@ function renderFeed(all, lines) {
 }
 
 // --- setup ---
+// One line, no tool names: ready, ready with extras missing, or not ready.
+// The ClipWatcher folder is the one thing setup cannot fix, so it gets its own wording.
+function setupState(checks) {
+  const miss = (need) => checks.filter((c) => !c.ok && c.need === need);
+  if (miss('required').some((c) => c.name.startsWith('ClipWatcher')))
+    return { cls: 'bad', ic: 'alert', text: "Can't find the clipping engine. Reinstall the app, keeping its folders together." };
+  if (miss('required').length) return { cls: 'bad', ic: 'alert', text: 'Not ready yet. Press Set up and follow the window that opens.' };
+  if (miss('recommended').length) return { cls: 'warn', ic: 'alert', text: 'Ready. Press Set up once more for the best results.' };
+  return { cls: 'ok', ic: 'check', text: 'All set. This PC is ready.' };
+}
 async function loadChecks(force) {
-  if (force) $('#checks').replaceChildren(h('p', { class: 'hint' }, 'Checking…'));
+  if (force) $('#checks')?.replaceChildren(h('span', { class: 'hint' }, 'Checking…'));
   const r = await api('/api/studio/setup');
   if (r.error) return;
   SV.checks = r.checks;
-  $('#checks')?.replaceChildren(...r.checks.map((c) => h('div', { class: `ck ${c.ok ? 'ok' : 'bad'} ${c.need}` },
-    icon(c.ok ? 'check' : 'alert'), h('span', {}, c.name), h('span', { class: 'need' }, c.ok ? '' : c.need),
-    c.fix ? h('span', { class: 'fix' }, c.fix) : null)));
+  const s = setupState(r.checks);
+  const el = $('#checks');
+  if (!el) return s;
+  el.className = `setup-state ${s.cls}`;
+  el.replaceChildren(icon(s.ic), h('span', {}, SV.setupTimer && s.cls !== 'ok' ? 'Setting up… this page updates by itself when it’s done.' : s.text));
+  return s;
 }
 async function runSetup() {
   const r = await api('/api/studio/setup/run', { method: 'POST' });
-  flashStatus(r.error || 'Setup opened in a PowerShell window. When it finishes, press Check again.');
+  if (r.error) return flashStatus(r.error);
+  flashStatus('Setting up in a new window. This page updates by itself.');
+  // Re-check quietly while the setup window works, for up to 15 minutes.
+  clearInterval(SV.setupTimer);
+  const until = Date.now() + 15 * 60e3;
+  SV.setupTimer = setInterval(async () => {
+    const s = await loadChecks(false);
+    if ((s && s.cls === 'ok') || Date.now() > until) { clearInterval(SV.setupTimer); SV.setupTimer = null; loadChecks(false); }
+  }, 8000);
+  loadChecks(false);
 }
 
 // --- polling ---
