@@ -1,0 +1,9 @@
+# Shorts studio (the editor + the clip watcher's control panel)
+starlette>=0.37
+uvicorn>=0.29
+imageio-ffmpeg>=0.5
+requests>=2.31
+gdown>=5.1
+numpy>=1.26
+faster-whisper>=1.0
+opencv-python-headless<5

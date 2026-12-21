@@ -587,6 +587,11 @@ def make_one(cfg, sh, m: dict, out_dir: Path, log) -> Path | None:
     finally:
         ass.unlink(missing_ok=True)
         png.unlink(missing_ok=True)
+    # the short as an editor project, so it can be opened and changed in the Shorts studio
+    try:
+        write_project(out, src, srt_path, m, sh, hook, hook_emoji(m), full_title, name, track, cam_h)
+    except (OSError, TypeError, ValueError) as e:
+        log.info("editor project not saved for %s: %s", m["name"], e)
     # the post caption, ready to paste
     tags = sh.get("hashtags", "")
     mention = sh.get("mention", "")
@@ -595,6 +600,34 @@ def make_one(cfg, sh, m: dict, out_dir: Path, log) -> Path | None:
         f"(stream: {m.get('channel_url') or 'https://twitch.tv/' + m['channel']} · {m.get('stream_date', '')})\n",
         encoding="utf-8")
     return out
+
+
+def write_project(out: Path, src: Path, srt_path: Path, m: dict, sh: dict, hook: str, emoji: str,
+                  full_title: str, name: str, track, cam_h: int):
+    """<short>.project.json: every choice behind this short, in the editor's own settings format
+    (the Shorts studio opens it, so the hook, title, layout and captions stay editable)."""
+    cam, layout = list(sh["cam_box"]), "split"
+    if track and track.get("mode") == "full":
+        layout = "full"
+    elif track and track.get("sections"):
+        cam = list(track["sections"][0][2])          # the editor uses one webcam box: the first one
+    dur = float(m.get("duration") or 60)
+    settings = {
+        "layout": layout, "cam": [round(float(v), 4) for v in cam], "cam_share": sh.get("cam_share", 0.38),
+        "cam_detected": True,
+        "hook": hook, "emoji": emoji, "hook_size": sh.get("hook_size", 66),
+        "hook_y": cam_h + int(sh.get("hook_offset", 0)),
+        "caption_size": sh.get("caption_size", 54), "caption_margin": sh.get("caption_margin", 330),
+        "title": full_title, "hashtags": sh.get("hashtags", ""), "mention": sh.get("mention", ""),
+        "name": name, "auto_text": False,
+        "timeline": [{"id": "m1", "type": "main", "in": 0.0, "out": round(dur, 3)}],
+    }
+    proj = {"version": 1, "clip": m["name"], "clip_file": src.name,
+            "srt": srt_path.name if srt_path.exists() else None, "channel": m.get("channel", ""),
+            "made": int(time.time()), "follows_streamer": bool(track), "settings": settings}
+    tmp = out.with_name("_tmp_" + out.stem + ".project.json")
+    tmp.write_text(json.dumps(proj, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, out.with_suffix(".project.json"))
 
 
 def sync_copies(sh: dict, out_dir: Path, log):

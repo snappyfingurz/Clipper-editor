@@ -1,6 +1,6 @@
-"""app.py: the shorts editor, as a small local web app.
+"""app.py: Shorts studio, as a small local web app: the clip watcher (studio.py), the library and the editor.
 
-    python app.py            (or double-click "start editor.bat")  ->  http://localhost:8501
+    python app.py            (or double-click "Start Shorts Studio.bat")  ->  http://localhost:8501
 
 The page (web/) shows a live preview drawn straight from the original video, so it plays,
 pauses and seeks instantly. This server does the heavy work: Google Drive downloads,
@@ -16,6 +16,7 @@ import os
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")       # the fast downloader runs out of memory on this PC
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")    # numpy reserves ~30 MB per CPU thread otherwise (600+ MB here)
 
+import contextlib
 import json
 import re
 import subprocess
@@ -41,6 +42,7 @@ from starlette.staticfiles import StaticFiles
 
 import hooks
 import make_shorts as ms
+import studio
 
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web"
@@ -731,6 +733,12 @@ class FreshStatic(StaticFiles):
         return r
 
 
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    yield
+    await run_in_threadpool(studio.studio.shutdown)     # closing the app stops the clip watcher cleanly
+
+
 async def index(req: Request):
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
 
@@ -757,16 +765,25 @@ app = Starlette(routes=[
     Route("/api/reveal", api_reveal, methods=["POST"]),
     Route("/api/media/upload", api_media_upload, methods=["POST"]),
     Route("/api/media/{name}", api_media_delete, methods=["DELETE"]),
+    *studio.routes,
     Mount("/static", FreshStatic(directory=WEB)),
-])
+], lifespan=lifespan)
+
+# studio reads the editor's folders when it needs them (they can change at start-up, below)
+studio.ctx.dl_dir = lambda: DL_DIR
+studio.ctx.out_dir = lambda: OUT_DIR
+studio.ctx.ffmpeg = ffmpeg_exe
+studio.ctx.safe_filename = ms.safe_filename
 
 
 if __name__ == "__main__":
     for flag, var in (("--dl-dir", "DL_DIR"), ("--out-dir", "OUT_DIR"), ("--audio-dir", "AUDIO_DIR")):     # other folders (for testing)
         if flag in sys.argv:
             globals()[var] = Path(sys.argv[sys.argv.index(flag) + 1]).resolve()
+    if "--cw-dir" in sys.argv:                                                     # another ClipWatcher folder
+        studio.CW_ROOT = Path(sys.argv[sys.argv.index("--cw-dir") + 1]).resolve()
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else int(os.environ.get("PORT", 8501))
     if "--no-browser" not in sys.argv:
         threading.Timer(1.5, lambda: __import__("webbrowser").open(f"http://localhost:{port}")).start()
-    print(f"Shorts editor: http://localhost:{port}   (close this window to stop it)")
+    print(f"Shorts studio: http://localhost:{port}   (keep this window open; closing it stops the app and the clip watcher)")
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

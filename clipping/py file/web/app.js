@@ -1323,7 +1323,9 @@ function showKeys() { openSheet('Keyboard shortcuts', h('div', { class: 'keys' }
 // ================================================================ status bar ====
 // left: what the thing under the mouse does (+ its key); right: background jobs
 let hintTimer = null, tempUntil = 0;
-const idleHint = () => !st.s ? 'Get a clip from Google Drive to start.' : sel.kind ? 'Esc deselects · Del deletes · ? shows every shortcut' : 'Space plays · S splits · click anything on the timeline or preview to change it · ? shows every shortcut';
+const idleHint = () => document.body.dataset.view === 'watch' ? 'Switch channels on, press Start watching, and follow what happens in Activity. Alt+1 / 2 / 3 switch between Watch, Library and Edit.'
+  : document.body.dataset.view === 'library' ? 'Click a clip to watch it. Edit short opens the automatic short with everything still changeable; Raw clip starts fresh.'
+  : !st.s ? 'Get a clip from Google Drive to start.' : sel.kind ? 'Esc deselects · Del deletes · ? shows every shortcut' : 'Space plays · S splits · click anything on the timeline or preview to change it · ? shows every shortcut';
 function setHint(text, key) {
   if (performance.now() < tempUntil) return;
   const el = $('#hintLine'); el.replaceChildren();
@@ -2571,7 +2573,11 @@ function startSoundDrag(e, ov, mode) {
 // panel sizes: drag the hairlines; double-click resets; remembered
 const LAYOUT_DEF = { '--rail-w': 280, '--insp-w': 320, '--tl-h': Math.round(innerHeight * 0.34) };
 const layout = Object.assign({}, LAYOUT_DEF, JSON.parse(localStorage.getItem('layout2') || '{}'));
-function applyLayout() { for (const [k, v] of Object.entries(layout)) document.body.style.setProperty(k, `${v}px`); }
+function applyLayout() {
+  // a page loaded while its window had no size yet (hidden tab) would remember a 0 px timeline
+  if (!(layout['--tl-h'] >= 120)) layout['--tl-h'] = Math.round(Math.max(innerHeight, 600) * 0.34);
+  for (const [k, v] of Object.entries(layout)) document.body.style.setProperty(k, `${v}px`);
+}
 applyLayout();
 $$('.gutter').forEach((g) => {
   g.addEventListener('pointerdown', (e) => {
@@ -2635,7 +2641,7 @@ function cycleZone(back) {
 
 document.addEventListener('keydown', (e) => {
   const k = e.key, typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
-  if (k === 'F6') { e.preventDefault(); return cycleZone(e.shiftKey); }
+  if (k === 'F6' && document.body.dataset.view === 'edit') { e.preventDefault(); return cycleZone(e.shiftKey); }
   if (k === 'Escape') {
     if (!$('#sheet').hidden) return closeSheet();
     const pop = $$('.popover').find((p) => !p.hidden); if (pop) { pop.hidden = true; pop.anchor?.focus(); return; }
@@ -2646,6 +2652,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (typing || !$('#sheet').hidden) return;
+  if (document.body.dataset.view && document.body.dataset.view !== 'edit') return;   // Watch / Library (studio.js)
   const ctrl = e.ctrlKey || e.metaKey, lk = k.toLowerCase();
   if (ctrl && lk === 'e') { e.preventDefault(); return startExport(); }
   if (!st.s) return;

@@ -46,3 +46,19 @@ venv/
 
 # Misc
 persona-arjun.png
+
+# ClipWatcher's working data (recordings, clips, chat logs, downloaded tools)
+ClipWatcher-multi/*clips*/
+ClipWatcher-multi/channels/*/clips/
+ClipWatcher-multi/buffer/
+ClipWatcher-multi/channels/*/buffer/
+ClipWatcher-multi/queue/
+ClipWatcher-multi/channels/*/queue/
+ClipWatcher-multi/logs/
+ClipWatcher-multi/channels/*/logs/
+ClipWatcher-multi/vod/
+ClipWatcher-multi/channels/*/vod/
+ClipWatcher-multi/tools/
+*.jsonl
+*.project.json
+*.json.before-reset

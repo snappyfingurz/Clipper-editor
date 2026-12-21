@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Shorts editor</title>
+<title>Shorts studio</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-mode="simple">
@@ -60,28 +60,40 @@
   <symbol id="i-mark-out" viewBox="0 0 16 16"><path d="M10 2.5h2v11h-2"/><path d="M4 5h4.5v6H4z" fill="currentColor" stroke-linejoin="round"/></symbol>
   <symbol id="i-snap" viewBox="0 0 16 16"><rect x="1.5" y="4" width="5" height="8" rx="1"/><rect x="9.5" y="4" width="5" height="8" rx="1"/><path d="M8 1.5v13" stroke-dasharray="1.5 1.5"/></symbol>
   <symbol id="i-select-all" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="1.5" stroke-dasharray="2 2"/><path d="M5 8.2 7 10l4-4.2"/></symbol>
+  <symbol id="i-broadcast" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.6"/><path d="M5.2 5.2a4 4 0 0 0 0 5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.1 3.1a7 7 0 0 0 0 9.8M12.9 3.1a7 7 0 0 1 0 9.8"/></symbol>
+  <symbol id="i-library" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9.5" width="5" height="4" rx="1"/><rect x="9" y="9.5" width="5" height="4" rx="1"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/><path d="M9 4l3 3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5L5.5 8"/></symbol>
   <symbol id="i-drive" viewBox="0 0 16 16"><path d="M5.5 2.5h5l4 7-2.5 4h-8L1.5 9.5z"/><path d="M1.5 9.5h13M5.5 2.5l5 7M10.5 2.5l-5 7" opacity=".6"/></symbol>
  </defs>
 </svg>
 
 <!-- ① TOP BAR -->
 <header id="top" aria-label="Top bar">
-  <button id="menuBtn" class="ib" aria-label="Menu" aria-haspopup="true" data-hint="Menu: switch clip, keyboard shortcuts, hints, the output folder"><svg class="ic"><use href="#i-menu"/></svg></button>
-  <div class="proj">
+  <button id="menuBtn" class="ib edit-only" aria-label="Menu" aria-haspopup="true" data-hint="Menu: switch clip, keyboard shortcuts, hints, the output folder"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <span class="brand studio-only">Shorts studio</span>
+  <nav id="appNav" class="app-nav" role="tablist" aria-label="Sections">
+    <button role="tab" data-view="watch" data-hint="Watch: run the clip watcher on your streamers and see what it's doing" data-key="Alt+1"><svg class="ic"><use href="#i-broadcast"/></svg>Watch<span id="navDot" class="nav-dot" hidden></span></button>
+    <button role="tab" data-view="library" data-hint="Library: every clip and short the watcher made, and your own exports" data-key="Alt+2"><svg class="ic"><use href="#i-library"/></svg>Library</button>
+    <button role="tab" data-view="edit" data-hint="Edit: the editor" data-key="Alt+3"><svg class="ic"><use href="#i-pencil"/></svg>Edit</button>
+  </nav>
+  <div class="proj edit-only">
     <input id="projTitle" aria-label="Short's title (also its file name)" spellcheck="false" autocomplete="off"
       data-hint="Title of the short. It's also the file name in 'ready to upload'. Click to rename.">
     <span id="saveState" class="save-state" role="status" aria-live="polite"></span>
   </div>
-  <div class="grp">
+  <div class="grp edit-only">
     <button id="undoBtn" class="ib" aria-label="Undo" data-key="Ctrl+Z"><svg class="ic"><use href="#i-undo"/></svg></button>
     <button id="redoBtn" class="ib" aria-label="Redo" data-key="Ctrl+Y"><svg class="ic"><use href="#i-redo"/></svg></button>
   </div>
   <span class="grow"></span>
-  <div id="modeSeg" class="seg" role="radiogroup" aria-label="Controls shown"
+  <div id="modeSeg" class="seg edit-only" role="radiogroup" aria-label="Controls shown"
     data-hint="Simple shows the essentials. Pro adds exact numbers, caption model options and frame-accurate tools. Your edit stays the same.">
     <button role="radio" data-mode="simple">Simple</button><button role="radio" data-mode="pro">Pro</button>
   </div>
-  <div class="cta-wrap">
+  <div class="cta-wrap edit-only">
     <button id="exportBtn" class="cta" data-hint="Export: renders the finished short into 'ready to upload', with its post caption next to it" data-key="Ctrl+E">
       <svg class="ic"><use href="#i-export"/></svg><span id="exportLbl">Export</span></button>
     <button id="exportMore" class="cta caret" aria-label="More export options" aria-haspopup="true"><svg class="ic"><use href="#i-chev-down"/></svg></button>
@@ -183,6 +195,12 @@
   <button id="inspTab" class="edge-tab" aria-label="Show the inspector" data-key="]" hidden><svg class="ic"><use href="#i-chev-left"/></svg></button>
 </div>
 
+<!-- WATCH + LIBRARY (studio.js) -->
+<main id="studioView" aria-label="Studio" hidden>
+  <section id="watchView" class="page" hidden></section>
+  <section id="libView" class="lib" hidden></section>
+</main>
+
 <div class="gutter h" data-var="--tl-h" data-hint="Drag to resize the timeline. Double-click to reset." aria-hidden="true"></div>
 
 <!-- ⑤ TIMELINE -->
@@ -253,5 +271,6 @@
 <video id="src" preload="auto" playsinline></video>
 <video id="ins" preload="auto" playsinline></video>
 <script src="/static/app.js"></script>
+<script src="/static/studio.js"></script>
 </body>
 </html>
