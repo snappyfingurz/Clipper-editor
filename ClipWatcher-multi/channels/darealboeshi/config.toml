@@ -1,0 +1,34 @@
+# darealboeshi — inherits every setting from the main config.toml and only changes what's
+# listed here. Used for VOD clipping (vod_clips.py); live recording is off.
+extends = "../../config.toml"
+
+[stream]
+channel = "darealboeshi"
+enabled = true                   # recorded live (and his VODs clipped with vod_clips.py)
+quality = "best"
+
+[paths]
+clips_dir = "clips"               # this channel's own clips folder
+
+[tools]
+openai_whisper_model = "small.en"
+
+# Video watcher used to find moments in a VOD: webcam action + loud audio vs his normal.
+# cam_box is measured from his stream layout (fractions of the frame: x, y, width, height).
+[av]
+enabled = true                   # also watch his webcam + loudness live
+cam_box = [0.0, 0.13, 0.22, 0.265]  # webcam: left side, just under the chat
+percentile = 95
+motion_multiplier = 2.5
+loud_db = 10
+min_hot_seconds = 5
+merge_gap_seconds = 10
+pre_seconds = 8
+
+[shorts]
+display_name = "darealboeshi"
+title_name = "Boeshi"
+share = 1
+cam_box = [0.0, 0.13, 0.22, 0.265]  # webcam: left side, just under the chat
+hashtags = "#darealboeshi #GTA6 #gta6clips #fyp"
+mention = "darealboeshi"

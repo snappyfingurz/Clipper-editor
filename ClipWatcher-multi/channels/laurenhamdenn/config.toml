@@ -1,0 +1,65 @@
+# laurenhamdenn — inherits every setting from the main config.toml (lacy's) and only
+# changes what's listed here. Clips, logs and video for laurenhamdenn stay in this folder.
+extends = "../../config.toml"
+
+[stream]
+channel = "laurenhamdenn"
+enabled = false                  # recording OFF for now (Lacy only). Shorts still made from existing clips. true = resume
+quality = "best"                 # full source quality; the webcam gets enlarged
+
+[tools]
+openai_whisper_model = "base.en"  # faster captions so lacy's clips get the CPU first
+
+# Small chat (~8 messages/min): lacy's rules need 4+ people reacting inside 5 seconds,
+# which never happens here. Use longer windows and let 2 people reacting count.
+[detect]
+bin_seconds = 15                 # 15-second windows so a few reactions add up
+percentile = 70
+multiplier = 1.2
+min_reactors = 2                 # two people laughing / "😳" / "ayo" at once is a moment here
+start_hot_bins = 1               # one hot window starts a spike...
+start_window_bins = 2
+end_quiet_seconds = 30
+merge_gap_seconds = 30
+
+[filter]
+max_reaction_words = 12          # small chats write longer reactions ("lol she really did that")
+
+[clip]
+# Captioned clip: her webcam (av.cam_box) is enlarged and redrawn over its old spot,
+# nudged in from the corner. The middle and bottom of the gameplay stay clear.
+cam_enlarge = true
+cam_width = 0.42                 # enlarged cam width as a share of the frame (it was 0.32)
+cam_inset = 0.015                # gap from the top/right edges, as a share of the frame
+
+[limits]
+max_clips_per_hour = 12
+cooldown_minutes = 1
+
+# Video watcher (av.py): clips when the webcam gets active or the audio gets loud,
+# even if chat stays quiet. watch.py starts it automatically when enabled.
+[av]
+enabled = true
+cam_box = [0.678, 0.0, 0.322, 0.39]   # webcam area as fractions of the frame: x, y, width, height
+percentile = 95                  # a second is "hot" if above this percentile of the last 20 min...
+motion_multiplier = 2.5          # ...and cam movement >= 2.5x normal
+loud_db = 10                     # ...or audio >= 10 dB louder than normal
+min_hot_seconds = 5              # at least this many hot seconds make a moment
+merge_gap_seconds = 10
+pre_seconds = 8                  # video kept before the action starts
+max_clips_per_hour = 8
+cooldown_seconds = 45
+
+# Lauren's campaign: dedicated account only, TikTok/Reels/Shorts (no X), tag @LaurenHamden
+[shorts]
+display_name = "LaurenHamden"
+share = 1                        # shorts per turn (Lacy gets 2)
+title_name = "Lauren"            # name used inside titles
+hook_subject = "She"             # on-screen hooks: "She was NOT ready"
+hook_offset = 125                # hook sits just BELOW the webcam, so it never covers Lauren
+cam_box = [0.678, 0.0, 0.322, 0.39]
+hashtags = "#LaurenHamden #GTA6 #fyp"
+mention = "@LaurenHamden"
+
+[paths]
+clips_dir = "clips"               # this channel's own clips folder

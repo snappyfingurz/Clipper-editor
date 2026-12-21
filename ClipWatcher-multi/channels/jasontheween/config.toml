@@ -1,0 +1,30 @@
+# jasontheween — inherits every setting from the main config.toml (lacy's) and only
+# changes what's listed here. Clips, logs and video for jasontheween stay in this folder.
+extends = "../../config.toml"
+
+[stream]
+channel = "jasontheween"
+enabled = false                  # recording OFF for now (Lacy only). Shorts still made from existing clips. true = resume
+quality = "best"                 # full source quality (usually 1080p60)
+
+[tools]
+openai_whisper_model = "base.en"  # faster captions so lacy's clips get the CPU first
+
+[limits]
+max_clips_per_hour = 10          # lacy (the focus) gets 25/h
+
+[shorts]
+display_name = "JasonTheWeen"
+share = 1                        # shorts per turn (Lacy gets 2)
+title_name = "Jason"            # name used inside titles
+cam_box = [0.838, 0.389, 0.162, 0.26]
+# Face following stays off for Jason (tested 2026-11-20): his webcam is small and moves
+# between ~39% and ~81% down the right edge, so a box big enough to hold both positions
+# is mostly game scenery and GTA faces get mistaken for an IRL camera. This box matches
+# where his webcam sits in today's streams.
+follow_face = false
+hashtags = "#JasonTheWeen #GTA6 #gta6clips #fyp"
+mention = "JasonTheWeen"
+
+[paths]
+clips_dir = "clips"               # this channel's own clips folder

@@ -1,0 +1,223 @@
+# ============================================================================
+#  Clip Watcher settings
+#  Paths are relative to this folder unless you give an absolute path.
+#  On Windows, write paths with forward slashes: "C:/whisper/whisper-cli.exe"
+# ============================================================================
+
+[stream]
+platform = "twitch"              # "twitch" or "youtube"
+# Twitch: channel name (lowercase, no #).
+# YouTube: the channel's @handle ("@SomeStreamer"), its channel id ("UC..."), or its URL.
+# The recorder and chat reader wait while the channel is offline, on both platforms.
+channel = "lacy"
+# YouTube only, optional: record this one live video instead of the channel's /live page
+# (for channels that run two streams at once). Leave it out normally.
+# video_id = "XXXXXXXXXXX"
+quality = "best"                 # streamlink quality
+# Seconds the viewer's video runs behind the live feed. Chat reacts to what
+# viewers saw, so clip windows are shifted back by this much.
+stream_delay = 6
+
+[tools]
+streamlink = "streamlink"
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+yt_dlp = "yt-dlp"                # only for ended YouTube streams (vod_clips.py); setup.ps1 installs it
+whisper_cli = "tools/whisper/whisper-cli.exe"          # setup.ps1 puts it here
+whisper_model = "tools/whisper/models/ggml-small.en.bin"
+whisper_threads = 4              # CPU threads for whisper; raise on a big CPU
+# Which captioner to use: "auto" = whisper.cpp if installed, else OpenAI whisper
+# (pip install openai-whisper). Or force "cpp" / "openai".
+caption_engine = "auto"
+openai_whisper_model = "small.en"  # OpenAI whisper model name (downloads itself on first use)
+
+[paths]
+buffer_dir = "buffer"
+clips_dir = "lacy new clips"       # Lacy's clips from 2026-11-21 on (older ones stay in "clips")
+logs_dir = "logs"
+queue_dir = "queue"              # detector -> cutter hand-off
+chat_log = "chat.jsonl"
+
+[buffer]
+segment_seconds = 60             # length of each recorded chunk
+keep_minutes = 15                # chunks older than this are deleted...
+                                 # ...unless a pending clip still needs them
+max_hold_minutes = 90            # a clip "hold" older than this is ignored (crash safety);
+                                 # long enough to survive the PC sleeping mid-moment
+
+[filter]
+# Messages from these users never count. The well-known bots are built in:
+# Nightbot, StreamElements, Moobot, Fossabot, Streamlabs.
+ignore_users = []
+# Whole messages that are only a greeting/farewell are dropped.
+greetings = ["hi", "hii", "hello", "hey", "yo", "sup", "gn", "goodnight",
+             "good night", "bye", "cya", "o7", "hola", "heyy", "wsg"]
+# Messages that exactly equal one of these (giveaway / raffle entries) are dropped.
+giveaway_keywords = ["!join", "!enter", "join", "enter", "!ticket", "!raffle"]
+pause_after_raid = 60            # seconds of no scoring after a raid
+pause_after_gift_bomb = 20       # seconds of no scoring after a mystery gift bomb
+max_msgs_per_user_per_bin = 3    # stops one spammer from inflating a bin
+# A reaction word inside a long sentence is probably conversation, not a
+# reaction. Messages with more words than this count as ordinary chat.
+max_reaction_words = 8
+
+# Reaction word lists. Each entry is a regular expression, matched
+# case-insensitively as a whole word/emote. Repeats ("KEKW KEKW KEKW") match
+# automatically. Add your channel's emotes here (e.g. "lacyLUL").
+# Wrap a pattern in (?-i:...) to make it case-sensitive: "(?-i:WHA+T+)" matches
+# "WHAAAT" but not "what game is this".
+[reactions]
+laugh = ["kekw", "lul", "lulw", "omegalul", "lmao+", "lmfao", "lol+", "icant", "😂", "💀", "🤣", "😭", "im dead", "dead+", "crying", "bro what", "lmfa+o+",
+         "(ha){2,}h?", "a?(ha)+ha", "pepelaugh", "kekl",
+         "\\w*(lul|kekw|icant|lmao|laugh|omegalul)\\w*"]   # channel emotes like lacyLUL
+wow = ["pog", "pogchamp", "pogu", "poggers", "(?-i:WHA+T+)", "no way", "😮", "😱", "!{3,}", "\\?!+", "!\\?+",
+       "holy", "omg", "wow+"]
+agitated = ["\\?{3,}", "no{3,}", "wtf", "d:", "monkas", "bruh+", "rigged", "nah+", "nooo+"]
+hype = ["lets+ go+", "let'?s go+", "clip (it|that)", "gg", "ez"]
+# Flirty / thirsty / "ayo" reactions (chat reacting to a spicy or fan-service moment)
+spicy = ["🥵", "😳", "👀", "🤤", "😏", "😩", "😍", "🫦", "🔥+", "ayo+", "a+yo+", "sus",
+         "gya+t+", "gyatt+", "she+s+h+", "down bad", "mommy", "mama+", "thi+c+", "thick",
+         "baddie", "fine+", "so fine", "fine af", "(good )?lord+", "rizz", "simp+", "marry me",
+         "wifey", "ho+t+", "sexy", "spicy", "naughty", "cheeky", "o+h+ my", "my my", "damn+",
+         "da+yu+m+", "goddamn", "wow+ (she|lauren|her)", "heart attack", "behave", "unholy",
+         "jesus", "chill+", "bonk", "horny", "jail", "sheesh+"]
+# W / L floods ("W", "WWWW", "L", "massive W", "W lacy", "ratio")
+lw = ["w+", "l+", "ws", "ls", "dub+", "w+ \\w+", "l+ \\w+", "(big|huge|massive|fat|giant) [wl]",
+      "ratio", "(taking|took|takes) (an? )?l", "hold (this|that) l"]
+# Emote-only messages, sticker/emoji spam, and one word spammed 3+ times count as
+# an "emote" reaction, so an emote wall bigger than normal makes a clip too.
+emote_spam = true
+# Messages with 4+ letters written entirely in CAPS count as "agitated".
+caps_is_agitated = true
+
+[detect]
+bin_seconds = 5
+history_minutes = 30             # length of the rolling "normal" baseline
+percentile = 85                  # hot rule 1: score >= this percentile of history
+multiplier = 1.5                 # hot rule 2: score >= multiplier x median
+min_reactors = 4                 # hot rule 3: at least this many unique reacting chatters
+start_hot_bins = 2               # a spike starts when 2...
+start_window_bins = 4            # ...of the last 4 bins are hot
+end_ratio = 1.3                  # spike ends when score < end_ratio x median...
+end_quiet_seconds = 15           # ...for this many seconds straight
+merge_gap_seconds = 20           # spikes closer than this become one moment
+warmup_minutes = 2               # no detection this long after stream start or a chat reconnect (blips < 60 s are ignored)
+dominance_share = 0.60           # one reaction group >= 60% of reactions...
+dominance_bonus = 1.5            # ...multiplies the bin score by this
+weight_reactors = 2.0
+weight_reaction_msgs = 0.5
+weight_ordinary_msgs = 0.1
+
+[limits]
+cooldown_minutes = 0.5           # quiet time after each clip...
+cooldown_override_ratio = 1.2    # ...unless the new peak is 1.2x the last clip's peak
+max_clips_per_hour = 25
+
+[clip]
+pre_seconds = 30                 # video kept before the spike starts
+post_seconds = 3                 # video kept after the spike ends
+min_seconds = 10
+# Clip length follows how big the moment is ("worth" = seconds of reaction, x0.7..x2 by
+# how far above normal chat/video went). Small moments stay short, only big ones run long.
+adaptive_length = true
+tiers = [
+  { up_to = 20,  pre = 6,  max = 20 },   # quick laugh / one-liner: ~10-20 s
+  { up_to = 60,  pre = 10, max = 40 },   # a proper bit: ~20-40 s
+  { up_to = 150, pre = 15, max = 60 },   # a big moment: up to 60 s
+  { up_to = 1e9, pre = 20, max = 90 },   # chat losing it for minutes: up to 90 s
+]
+max_seconds = 120                # only used when adaptive_length = false
+long_peak_seconds = 90           # (unused with adaptive_length)
+crf = 17                         # lower = higher quality (17 looks the same as the stream)
+preset = "fast"                  # better compression at the same quality (CPU encoder only)
+# "h264_amf" = encode on the AMD Radeon GPU: same high quality, frees the CPU for
+# recording + captions. "libx264" = encode on the CPU (slower, everything competes).
+encoder = "h264_amf"
+audio_bitrate = "192k"
+captions = true
+# Caption only the streamer: lines spoken while the game's own subtitles are on screen
+# (= a game character talking) are dropped. Full transcript kept as NAME.full.srt.
+captions_streamer_only = true
+# Where the game shows its dialogue subtitles (x, y, w, h fractions). The default bottom-centre
+# strip fits GTA and most games; set it per channel if a game puts them elsewhere.
+# game_subtitle_box = [0.18, 0.84, 0.64, 0.11]
+vertical = false                 # no vertical (1080x1920) versions for any channel
+caption_font = "Arial"
+# Caption size and height from the bottom. Units: 1/288 of the video height
+# (13 ≈ 49 px on 1080p). Vertical captions sit above the TikTok/Shorts buttons.
+caption_size = 13
+caption_margin = 40              # sits above the game's own subtitles
+caption_size_vertical = 10
+caption_margin_vertical = 70
+caption_max_line = 32            # characters per caption line
+keep_top_n = 50                  # best clips per stream stay in clips/, rest go to clips/maybe/
+wait_for_video_seconds = 300     # give up waiting for the buffer after this long
+
+# Moments from what HAPPENS on stream (events.py), on top of chat:
+#   sound  : the streamer laughing or screaming (a sound classifier; an explosion isn't a scream)
+#   screen : game events read off the screen, for ANY game: big banners ("VICTORY", "YOU DIED",
+#            "FAILED", "ELIMINATED"...), counter jumps, HUD icons lighting up
+# Needs:  python -m pip install numpy onnxruntime rapidocr   + the sound model (setup.ps1).
+# Ended streams (vod_clips.py) use these automatically when installed, to check candidates.
+[events]
+enabled = false                  # LIVE: run events.py beside the recorder (uses some CPU)
+check_ended_streams = true       # vod_clips.py: check the best candidates for laughs/screams/game events
+sound = true
+screen = true
+sound_model = "tools/sound-model"
+threads = 2                      # CPU threads for the sound model + text reader
+laugh_min = 0.35                 # a second counts as laughing/screaming at this probability (0-1)
+scream_min = 0.35
+music_min = 0.5                  # ...and as "music playing" at this one (clips mostly music rank lower)
+min_seconds = 2                  # laughing/screaming seconds needed for a moment on its own
+merge_gap_seconds = 4
+pre_event_seconds = 12           # a game event's clip starts this long before it (what led up to it)
+max_clips_per_hour = 8           # live
+cooldown_seconds = 45            # live
+# On-screen text. Boxes are x, y, width, height as fractions of the frame (like cam_box).
+# Check what gets read with:  python screen_events.py some_clip.mp4
+ocr_every = 1                    # seconds between screen reads (raise if the PC falls behind)
+text_box = [0.1, 0.2, 0.8, 0.55] # where games show their big messages (keeps subtitles at the bottom out)
+min_text_height = 0.07           # only text this tall counts (banners ~8-25% of the frame height, HUD ~3-5%)
+banners_centred = true           # ...and only centred text (games centre big announcements; HUD sits at the sides)
+# Games announce big moments with big text, so ANY new big banner is an event (any game, no list needed):
+banners = true
+banner_weight = 1.5
+# Known moment words rank higher. Built in, across popular games: failed, wasted, busted, you died,
+# game over, defeat, eliminated, victory royale, victory, winner, champion, mission passed, new record,
+# felled (Souls-likes), penta kill, level up... "died/defeat"-type words make the clip read as a
+# fail, the rest as a win.
+# Add a game's own words (weight 1-3):   extra_keywords = { "touchdown" = 3, "checkmate" = 3 }
+# Or replace the whole list:             keywords = { ... }
+# Big overlay text that isn't the game (stream alerts) is ignored: subscribed, followed, donated,
+# raid, gifted, BRB, starting soon... Replace that list with ignore_words = [ ... ] if needed.
+# A number on screen (money, score, coins, kills...): a jump this big is an event. Off until set:
+counter_box = []                 # e.g. [0.80, 0.02, 0.19, 0.06]
+counter_jump = 50000
+# Something lighting up in a box (a HUD icon, alert, wanted level...). Off until you set the box:
+# watch_boxes = [ { name = "alert icon", box = [0.80, 0.08, 0.19, 0.05], weight = 2 } ]
+watch_boxes = []
+
+# Vertical shorts for posting (make_shorts.py) -> "ready to upload\<display_name>\".
+# Webcam on top, title over the join, gameplay below, captions lower down.
+# cam_box = where the webcam is in the stream: x, y, width, height as fractions of the frame.
+[shorts]
+enabled = true
+display_name = "Lacy"
+title_name = "Lacy"            # name used inside titles
+# The game in this channel's titles/hooks ("Lacy vs GTA 6 is too funny"). Every channel below
+# inherits it. Empty ("") = titles that don't name a game (IRL, variety, any other game).
+game = "GTA 6"
+cam_box = [0.0, 0.0, 0.257, 0.256]
+cam_share = 0.38                 # webcam gets 38% of the height (like the popular clip pages)
+# Follow the streamer if the stream layout changes mid-clip (needs opencv-python-headless):
+# webcam moved -> crop where it went; IRL/camera clip -> full 9:16 crop around them.
+follow_face = true
+caption_margin = 140             # spoken captions: px from the bottom (very bottom, just above the edge)
+share = 2                        # shorts per turn: Lacy gets 2 for every 1 of the other streamers
+# Also copy every finished short (+ .txt) to this folder, one subfolder per streamer.
+# For Google Drive: install Google Drive for desktop, then e.g. "G:/My Drive/GTA shorts".
+# Empty = don't copy. Each file is copied once, so deleting it from Drive after posting is fine.
+copy_to = ""
+hashtags = "#Lacy #GTA6 #gta6clips #fyp"
+mention = "Lacy"

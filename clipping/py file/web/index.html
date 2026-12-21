@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shorts editor</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-mode="simple">
+<!-- icon sprite: 16px grid, 1.5px strokes, currentColor -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.5 6.5h7a4 4 0 0 1 0 8H7"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 16 16"><path d="m10.5 3.5 3 3-3 3"/><path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9"/></symbol>
+  <symbol id="i-export" viewBox="0 0 16 16"><path d="M8 10.5V2.5M5 5.5l3-3 3 3"/><path d="M3 9.5v3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+  <symbol id="i-chev-left" viewBox="0 0 16 16"><path d="m10 4-4 4 4 4"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.5 8z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5 3.5v9M11 3.5v9" stroke-width="2"/></symbol>
+  <symbol id="i-start" viewBox="0 0 16 16"><path d="M3.5 3.5v9"/><path d="M12.5 3.5v9L6 8z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-end" viewBox="0 0 16 16"><path d="M12.5 3.5v9"/><path d="M3.5 3.5v9L10 8z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-frame-back" viewBox="0 0 16 16"><path d="m9.5 4-4 4 4 4"/><path d="M12 4v8"/></symbol>
+  <symbol id="i-frame-fwd" viewBox="0 0 16 16"><path d="m6.5 4 4 4-4 4"/><path d="M4 4v8"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></symbol>
+  <symbol id="i-scissors" viewBox="0 0 16 16"><circle cx="4.5" cy="4.5" r="2"/><circle cx="4.5" cy="11.5" r="2"/><path d="M6.2 5.6 13.5 12M6.2 10.4 13.5 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4 4.5l.7 8.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-magnet" viewBox="0 0 16 16"><path d="M3.5 2.5v5a4.5 4.5 0 0 0 9 0v-5h-3v5a1.5 1.5 0 0 1-3 0v-5z"/><path d="M3.5 5h3M9.5 5h3"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 16 16"><path d="M2.5 8h11M5 5.5 2.5 8 5 10.5M11 5.5l2.5 2.5-2.5 2.5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5 2.5v11M11 2.5v11M2.5 6h2.5M2.5 10h2.5M11 6h2.5M11 10h2.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="m2.5 11.5 3.5-3.5 3 3 1.5-1.5 3 3"/></symbol>
+  <symbol id="i-music" viewBox="0 0 16 16"><path d="M6 12V3.5l7-1.5V10.5"/><circle cx="4.5" cy="12" r="1.8"/><circle cx="11.5" cy="10.5" r="1.8"/></symbol>
+  <symbol id="i-import" viewBox="0 0 16 16"><path d="M8 2.5v8M5 7.5l3 3 3-3"/><path d="M3 10.5v2a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M10 2.5v11"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 16 16"><path d="m2.5 13.5 8-8M9 4l1.5 1.5"/><path d="M12 1.5v2M11 2.5h2M13.5 6v2M12.5 7h2M6 1.5v2M5 2.5h2"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M7 6.6a1.6 1.6 0 1 0 0 2.8M12 6.6a1.6 1.6 0 1 0 0 2.8"/></symbol>
+  <symbol id="i-text" viewBox="0 0 16 16"><path d="M3 4V2.5h10V4M8 2.5v11M6 13.5h4"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 16 16"><path d="M2.5 6v4h2.5L8.5 13V3L5 6z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6 6 0 0 1 0 9"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2V11M8 5v.2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.5 3 3 7-7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2 1.8 13h12.4z"/><path d="M8 6.5v3M8 11.2v.2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6z"/></symbol>
+  <symbol id="i-split-layout" viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="13" rx="1"/><path d="M4 6.5h8"/></symbol>
+  <symbol id="i-full-layout" viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="13" rx="1"/><rect x="4" y="5.5" width="8" height="5" fill="currentColor" stroke="none" opacity=".5"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M4 6.5h.5M6.5 6.5H7M9 6.5h.5M11.5 6.5h.5M4.5 9.5h7"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 16 16"><path d="M5.5 3H3v10h2.5M10.5 3H13v10h-2.5M8 1.5v13"/></symbol>
+  <symbol id="i-del-left" viewBox="0 0 16 16"><path d="M5.5 3H3v10h2.5" opacity=".4"/><path d="M8 1.5v13M10.5 3H13v10h-2.5"/><path d="m2.5 6.5 3 3m0-3-3 3" opacity="0"/></symbol>
+  <symbol id="i-del-right" viewBox="0 0 16 16"><path d="M5.5 3H3v10h2.5M8 1.5v13"/><path d="M10.5 3H13v10h-2.5" opacity=".4"/></symbol>
+  <symbol id="i-freeze" viewBox="0 0 16 16"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5"/><path d="m6.3 2.6 1.7 1.4 1.7-1.4M6.3 13.4 8 12l1.7 1.4"/></symbol>
+  <symbol id="i-mark-in" viewBox="0 0 16 16"><path d="M6 2.5H4v11h2"/><path d="m8 8 4-3v6z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-mark-out" viewBox="0 0 16 16"><path d="M10 2.5h2v11h-2"/><path d="M4 5h4.5v6H4z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-snap" viewBox="0 0 16 16"><rect x="1.5" y="4" width="5" height="8" rx="1"/><rect x="9.5" y="4" width="5" height="8" rx="1"/><path d="M8 1.5v13" stroke-dasharray="1.5 1.5"/></symbol>
+  <symbol id="i-select-all" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="1.5" stroke-dasharray="2 2"/><path d="M5 8.2 7 10l4-4.2"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 16 16"><path d="M5.5 2.5h5l4 7-2.5 4h-8L1.5 9.5z"/><path d="M1.5 9.5h13M5.5 2.5l5 7M10.5 2.5l-5 7" opacity=".6"/></symbol>
+ </defs>
+</svg>
+
+<!-- ① TOP BAR -->
+<header id="top" aria-label="Top bar">
+  <button id="menuBtn" class="ib" aria-label="Menu" aria-haspopup="true" data-hint="Menu: switch clip, keyboard shortcuts, hints, the output folder"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <div class="proj">
+    <input id="projTitle" aria-label="Short's title (also its file name)" spellcheck="false" autocomplete="off"
+      data-hint="Title of the short. It's also the file name in 'ready to upload'. Click to rename.">
+    <span id="saveState" class="save-state" role="status" aria-live="polite"></span>
+  </div>
+  <div class="grp">
+    <button id="undoBtn" class="ib" aria-label="Undo" data-key="Ctrl+Z"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button id="redoBtn" class="ib" aria-label="Redo" data-key="Ctrl+Y"><svg class="ic"><use href="#i-redo"/></svg></button>
+  </div>
+  <span class="grow"></span>
+  <div id="modeSeg" class="seg" role="radiogroup" aria-label="Controls shown"
+    data-hint="Simple shows the essentials. Pro adds exact numbers, caption model options and frame-accurate tools. Your edit stays the same.">
+    <button role="radio" data-mode="simple">Simple</button><button role="radio" data-mode="pro">Pro</button>
+  </div>
+  <div class="cta-wrap">
+    <button id="exportBtn" class="cta" data-hint="Export: renders the finished short into 'ready to upload', with its post caption next to it" data-key="Ctrl+E">
+      <svg class="ic"><use href="#i-export"/></svg><span id="exportLbl">Export</span></button>
+    <button id="exportMore" class="cta caret" aria-label="More export options" aria-haspopup="true"><svg class="ic"><use href="#i-chev-down"/></svg></button>
+  </div>
+</header>
+
+<div id="ws">
+  <!-- ② LEFT RAIL -->
+  <aside id="rail" aria-label="Media bins">
+    <nav class="rail-tabs" role="tablist" aria-label="Bins" aria-orientation="vertical">
+      <button role="tab" data-bin="clips" aria-label="Clips" data-hint="Clips: your downloaded clips. Click one to edit it."><svg class="ic"><use href="#i-film"/></svg></button>
+      <button role="tab" data-bin="media" aria-label="Media" data-hint="Media: videos and photos to put in between"><svg class="ic"><use href="#i-image"/></svg></button>
+      <button role="tab" data-bin="audio" aria-label="Audio" data-hint="Audio: music and sound effects to add over the clip"><svg class="ic"><use href="#i-music"/></svg></button>
+      <button role="tab" data-bin="import" aria-label="Import" data-hint="Import: get clips or sounds from a Google Drive link"><svg class="ic"><use href="#i-import"/></svg></button>
+      <span class="grow"></span>
+      <button id="railCollapse" class="rail-x" aria-label="Collapse the bins" data-key="[" data-hint="Hide or show the bins panel"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+    </nav>
+    <div class="rail-panel">
+      <header class="zhead"><h2 id="binTitle">Clips</h2><span class="grow"></span><span id="binCount" class="dim num"></span></header>
+      <div class="bin-search" hidden><svg class="ic"><use href="#i-search"/></svg><input id="binSearch" type="search" placeholder="Search" aria-label="Search this bin"></div>
+      <div class="zbody" id="binBody">
+        <section class="bin" data-bin="clips"><div id="clipList" class="list"></div></section>
+        <section class="bin" data-bin="media" hidden>
+          <div id="dropZone" class="dropzone" data-hint="Drop videos or photos here to add them to your media">
+            <span>Drop videos or photos</span>
+            <button id="uploadBtn" class="btn sm">Choose files…</button>
+            <input type="file" id="uploadInput" multiple accept="video/*,image/*" hidden>
+          </div>
+          <div id="uploadMsg"></div>
+          <div id="mediaList" class="list"></div>
+        </section>
+        <section class="bin" data-bin="audio" hidden>
+          <div id="audioList" class="list"></div>
+          <button class="btn sm link" data-goto="import" data-hint="Get music or sound effects from a Google Drive link"><svg class="ic"><use href="#i-drive"/></svg>Get sounds from Google Drive</button>
+        </section>
+        <section class="bin" data-bin="import" hidden>
+          <div class="seg full" id="importSeg" role="radiogroup" aria-label="What to import">
+            <button role="radio" data-kind="video" class="on">Clips</button><button role="radio" data-kind="audio">Music &amp; sounds</button>
+          </div>
+          <label class="fld">Google Drive link (a file or a folder)
+            <input id="driveUrl" placeholder="https://drive.google.com/…" autocomplete="off"></label>
+          <p class="hint">Share it as <b>Anyone with the link</b> first, or Google refuses the download.</p>
+          <div class="row">
+            <button id="driveOpen" class="btn" data-hint="Look inside the link and pick what to download">Look inside</button>
+            <button id="driveAll" class="btn primary" data-hint="Download everything at the link that you don't have yet">Get all</button>
+          </div>
+          <div id="driveMsg"></div>
+          <h3 class="sub">Downloads</h3>
+          <div id="downloads"><p class="hint">Nothing downloading.</p></div>
+        </section>
+      </div>
+    </div>
+  </aside>
+  <div class="gutter v" data-var="--rail-w" data-hint="Drag to resize the bins. Double-click to reset." aria-hidden="true"></div>
+
+  <!-- ③ STAGE -->
+  <main id="center" aria-label="Preview">
+    <div id="stageZone">
+      <div id="emptyCard" class="empty-card" hidden>
+        <svg class="ic xl"><use href="#i-film"/></svg>
+        <h2>Bring in a clip to start</h2>
+        <p>Paste a Google Drive link to a clip or a folder of clips. When it's downloaded, it opens here.</p>
+        <div class="row center"><button class="btn primary" data-goto="import">Paste a Drive link</button></div>
+        <p class="hint">Then pick a layout: <b>webcam on top, gameplay below</b>, or <b>the whole video</b>. Press Space to play.</p>
+      </div>
+      <div id="stageWrap" class="stage-wrap" hidden>
+        <div class="stage" id="stage">
+          <canvas id="preview" width="540" height="960" aria-label="Preview of the short"></canvas>
+          <canvas id="stageUi" width="540" height="960" aria-hidden="true"></canvas>
+          <div id="bigPlay" aria-hidden="true"><svg class="ic"><use href="#i-play"/></svg></div>
+          <div id="compareTag" class="stage-tag" hidden>Original</div>
+        </div>
+        <div id="exportBar" class="export-bar" hidden aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="transport" aria-label="Playback">
+      <span class="tc"><span id="pmTime" class="num">0:00.0</span><span class="dim"> / </span><span id="pmTotal" class="num dim">0:00.0</span></span>
+      <span class="grow"></span>
+      <button id="pmStart" class="ib" aria-label="Go to start" data-key="Home"><svg class="ic"><use href="#i-start"/></svg></button>
+      <button id="pmBack" class="ib" aria-label="One frame back" data-key="←"><svg class="ic"><use href="#i-frame-back"/></svg></button>
+      <button id="pmPlay" class="ib play" aria-label="Play" data-key="Space"><svg class="ic"><use href="#i-play"/></svg></button>
+      <button id="pmFwd" class="ib" aria-label="One frame forward" data-key="→"><svg class="ic"><use href="#i-frame-fwd"/></svg></button>
+      <button id="pmEnd" class="ib" aria-label="Go to end" data-key="End"><svg class="ic"><use href="#i-end"/></svg></button>
+      <span class="grow"></span>
+      <div id="frameSeg" class="seg sm" role="radiogroup" aria-label="Preview frame">
+        <button role="radio" data-frame="clean" data-hint="Clean: the short exactly as it will look">Clean</button><button role="radio" data-frame="safe" data-hint="Safe zones: where TikTok, Reels and Shorts put their buttons and text (approximate). Keep the hook and captions out of the shaded parts.">Safe zones</button><button role="radio" data-frame="orig" data-hint="Original: the clip as recorded, before the layout. Hold \ to peek at it any time." data-key="\">Original</button>
+      </div>
+      <button id="fullBtn" class="ib" aria-label="Full preview" data-key="F" data-hint="Full preview: hide everything but the video. Esc to come back."><svg class="ic"><use href="#i-expand"/></svg></button>
+    </div>
+  </main>
+  <div class="gutter v" data-var="--insp-w" data-hint="Drag to resize the inspector. Double-click to reset." aria-hidden="true"></div>
+
+  <!-- ④ INSPECTOR -->
+  <aside id="insp" aria-label="Inspector">
+    <header class="zhead"><h2 id="inspTitle">Project</h2><span class="grow"></span>
+      <button id="inspCollapse" class="ib" aria-label="Hide the inspector" data-key="]"><svg class="ic"><use href="#i-panel-right"/></svg></button></header>
+    <div class="zbody" id="inspBody"></div>
+  </aside>
+  <button id="inspTab" class="edge-tab" aria-label="Show the inspector" data-key="]" hidden><svg class="ic"><use href="#i-chev-left"/></svg></button>
+</div>
+
+<div class="gutter h" data-var="--tl-h" data-hint="Drag to resize the timeline. Double-click to reset." aria-hidden="true"></div>
+
+<!-- ⑤ TIMELINE -->
+<section id="tlZone" aria-label="Timeline">
+  <div class="strip" role="toolbar" aria-label="Timeline actions">
+    <button id="tlUndo" class="ib" aria-label="Undo" data-key="Ctrl+Z"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button id="tlRedo" class="ib" aria-label="Redo" data-key="Ctrl+Y"><svg class="ic"><use href="#i-redo"/></svg></button>
+    <span class="sep"></span>
+    <button id="tlSplit" class="ib" aria-label="Split" data-key="S" data-hint="Split: cuts the piece under the playhead in two. Nothing is lost."><svg class="ic"><use href="#i-cut"/></svg></button>
+    <button id="tlDelLeft" class="ib" aria-label="Delete left" data-key="Q" data-hint="Delete left: removes the part of the piece before the playhead and closes the gap"><svg class="ic"><use href="#i-del-left"/></svg></button>
+    <button id="tlDelRight" class="ib" aria-label="Delete right" data-key="W" data-hint="Delete right: removes the part of the piece after the playhead and closes the gap"><svg class="ic"><use href="#i-del-right"/></svg></button>
+    <button id="tlDelete" class="ib danger-hover" aria-label="Delete" data-key="Del" data-hint="Delete: removes the selection and closes the gap. Undo brings it back."><svg class="ic"><use href="#i-trash"/></svg></button>
+    <span class="sep"></span>
+    <button id="tlStart" class="btn sm" data-key="I" data-hint="Start: marks where the part you want to keep begins. Then move the playhead and press Stop."><svg class="ic"><use href="#i-mark-in"/></svg><span>Start</span></button>
+    <button id="tlStop" class="btn sm" data-key="O" data-hint="Stop: marks where the part you want ends, and removes everything before Start and after Stop. Ctrl+Z brings it back." disabled><svg class="ic"><use href="#i-mark-out"/></svg><span>Stop</span></button>
+    <span class="sep"></span>
+    <button id="tlFreeze" class="btn sm" data-key="R" data-hint="Freeze frame: holds the picture at the playhead still for 3 seconds (drag its edge to change that). The clip carries on after it."><svg class="ic"><use href="#i-freeze"/></svg>Freeze frame</button>
+    <button id="tlAdd" class="btn sm" data-hint="Add a video, photo or sound at the playhead (opens the bins)"><svg class="ic"><use href="#i-plus"/></svg>Add media</button>
+    <span class="sep"></span>
+    <span id="tlSelInfo" class="dim"></span>
+    <span class="grow"></span>
+    <button id="tlMagnet" class="ib toggle on" aria-label="Main track magnet" aria-pressed="true" data-key="P" data-hint="Main track magnet. On: deleting or trimming closes the gap, so the clips stay together. Off: clips stay where they are and deleting leaves a black gap."><svg class="ic"><use href="#i-magnet"/></svg></button>
+    <button id="tlSnap" class="ib toggle on" aria-label="Snapping" aria-pressed="true" data-key="N" data-hint="Snapping: edges and drops jump to the playhead and to cuts when they get close"><svg class="ic"><use href="#i-snap"/></svg></button>
+    <span class="sep"></span>
+    <button id="tlZoomOut" class="ib" aria-label="Zoom out" data-key="-"><svg class="ic"><use href="#i-minus"/></svg></button>
+    <input type="range" id="tlZoom" min="0" max="100" step="1" aria-label="Timeline zoom" data-hint="Timeline zoom (Ctrl + mouse wheel also zooms)">
+    <button id="tlZoomIn" class="ib" aria-label="Zoom in" data-key="+"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button id="tlFit" class="btn sm" data-key="Shift+Z" data-hint="Fit: show the whole short"><svg class="ic"><use href="#i-fit"/></svg>Fit</button>
+  </div>
+  <canvas id="minimap" height="20" aria-label="Overview of the whole short" data-hint="Overview of the whole short: click to jump, drag the box to scroll"></canvas>
+  <div class="tl-wrap">
+    <div class="tl-heads" id="tlHeads"></div>
+    <div class="tl-scroll" id="tlScroll">
+      <div class="tl-content" id="tlContent">
+        <div class="tl-ruler" id="tlRuler" data-hint="Click or drag to move the playhead"></div>
+        <div class="tl-track tl-text" id="tlText"></div>
+        <div class="tl-track tl-video" id="tlVideo"></div>
+        <div class="tl-track tl-caps" id="tlCaps"></div>
+        <div class="tl-track tl-clipaudio" id="tlClipAudio"></div>
+        <div id="tlAudio"></div>
+        <div class="tl-keep" id="tlKeep" hidden></div>
+        <div class="tl-head" id="tlHead"></div>
+        <div class="tl-drop" id="tlDrop" hidden></div>
+        <div class="tl-marquee" id="tlMarquee" hidden></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ⑥ STATUS BAR -->
+<footer id="status" aria-label="Status">
+  <span id="hintLine" class="hint-line" aria-live="off"></span>
+  <span class="grow"></span>
+  <span id="jobs" class="jobs" aria-live="polite"></span>
+  <button id="hintToggle" class="ib sm" aria-label="Hover hints on or off" aria-pressed="true" data-hint="Turn these hints off once you know your way around"><svg class="ic"><use href="#i-info"/></svg></button>
+</footer>
+
+<!-- menus, sheets -->
+<div id="menu" class="popover" role="menu" hidden></div>
+<div id="exportMenu" class="popover" role="menu" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden>
+  <div class="sheet-box">
+    <header class="zhead"><h2 id="sheetTitle"></h2><span class="grow"></span><button id="sheetClose" class="ib" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<video id="src" preload="auto" playsinline></video>
+<video id="ins" preload="auto" playsinline></video>
+<script src="/static/app.js"></script>
+</body>
+</html>

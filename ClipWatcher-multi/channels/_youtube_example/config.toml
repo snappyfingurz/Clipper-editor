@@ -1,0 +1,30 @@
+# Example YouTube channel. To use it:
+#   1. copy this folder and rename it (e.g. channels\somestreamer\)
+#   2. set channel to the streamer's @handle (from their YouTube page)
+#   3. set enabled = true and [shorts] enabled = true, and fix cam_box for their layout
+# It inherits everything else from the main config.toml, and only changes what's listed here.
+extends = "../../config.toml"
+
+[stream]
+platform = "youtube"
+channel = "@ChangeMe"            # the streamer's YouTube @handle (or "UC..." channel id)
+enabled = false                  # false = not recorded live by watch_all. vod_clips.py still uses these settings
+quality = "best"                 # YouTube gives up to 1080p60 (1440p/4K only if the stream has it)
+# YouTube's player runs further behind the live feed than Twitch's (normal latency
+# ~10-15 s, "low latency" ~5 s), so chat reacts later. Tune this if clips start late/early.
+stream_delay = 10
+
+[limits]
+max_clips_per_hour = 10
+
+[shorts]
+enabled = false                  # true once cam_box is right
+display_name = "ChangeMe"
+title_name = "ChangeMe"
+game = ""                        # the game for titles ("Fortnite"), or "" for no game name in titles
+cam_box = [0.0, 0.0, 0.25, 0.25] # webcam area: x, y, width, height as fractions of the frame
+hashtags = "#fyp"
+mention = "@ChangeMe"
+
+[paths]
+clips_dir = "clips"

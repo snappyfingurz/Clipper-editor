@@ -1,0 +1,48 @@
+# Media and user data (videos, captions, editor projects)
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.mp3
+*.wav
+*.m4a
+*.srt
+*.ass
+*.edit.json
+clipping/py file/drive downloads/
+clipping/py file/audio downloads/
+clipping/py file/media library/
+clipping/py file/ready to upload/
+ClipWatcher-multi/channels/*/clips/
+ClipWatcher-multi/channels/*/logs/
+ClipWatcher-multi/channels/*/video/
+ready to upload/
+*.done.txt
+
+# Installers, builds, archives
+*.exe
+*.zip
+dist/
+clipping/capcut/
+
+# Backups and old snapshots
+*.bak-*
+*.bak
+clipping/py file - backup before premiere layout/
+clipping/web - backup before redesign 2a/
+ClipWatcher-source-2026-11-25/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local tool settings (contain machine-specific paths)
+.claude/
+*.log
+.env
+.env.*
+
+# Misc
+persona-arjun.png

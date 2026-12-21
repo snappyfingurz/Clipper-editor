@@ -1,0 +1,25 @@
+# clix — inherits every setting from the main config.toml (lacy's) and only
+# changes what's listed here. Clips, logs and video for clix stay in this folder.
+extends = "../../config.toml"
+
+[stream]
+channel = "clix"
+enabled = false                  # recording OFF for now (Lacy only). Shorts still made from existing clips. true = resume
+quality = "best"                 # full source quality (usually 1080p60)
+
+[tools]
+openai_whisper_model = "base.en"  # faster captions so lacy's clips get the CPU first
+
+[limits]
+max_clips_per_hour = 10          # lacy (the focus) gets 25/h
+
+[shorts]
+display_name = "Clix"
+share = 1                        # shorts per turn (Lacy gets 2)
+title_name = "Clix"            # name used inside titles
+cam_box = [0.0, 0.074, 0.25, 0.25]
+hashtags = "#Clix #GTA6 #gta6clips #fyp"
+mention = "Clix"
+
+[paths]
+clips_dir = "clips"               # this channel's own clips folder
