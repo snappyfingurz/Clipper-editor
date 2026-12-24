@@ -2,10 +2,12 @@
 
 Turns livestreams into ready-to-post vertical shorts, all in one app that runs in your browser.
 
-- **Watch**: pick the streamers, press **Start watching**. While they're live, it records the stream,
-  reads chat, and cuts a clip whenever chat really reacts. Each clip becomes a vertical short
-  (webcam on top, gameplay below, hook text and captions). It can also clip a stream that already ended.
-  You can see each channel's state (waiting, live, problem) and everything it does as it happens.
+- **Watch**: paste any Twitch or YouTube link and it starts by itself.
+  - A channel or a live stream: it records while they're live, reads chat, and cuts a clip whenever chat
+    really reacts. If they're offline it waits for them.
+  - A finished stream or a normal video: it finds the best moments (from the chat replay, or from the sound
+    if there's no chat) and clips those. Choose **Auto** or an exact number of clips.
+  - Each clip becomes a vertical short (webcam on top, gameplay below, hook text and captions).
 - **Library**: every clip, the short made from it, and your own exports. Watch them, copy the post caption,
   or open them in the editor:
   - **Edit short** opens the automatic short with its hook, title, layout and captions all still editable.
@@ -17,7 +19,7 @@ Turns livestreams into ready-to-post vertical shorts, all in one app that runs i
 1. Install [Python 3.11+](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
 2. Double-click **`Start Shorts Studio.bat`**. The first start installs what the app needs, then it opens
    http://localhost:8501 in your browser.
-3. In **Watch → Setup**, press **Run setup** once to install streamlink, ffmpeg and Whisper.
+3. Press **Set up** (top right) once to install everything the app needs. It says **Ready** when it's done.
 
 Keep the app's window open while you use it: closing it stops the app and the clip watcher.
 

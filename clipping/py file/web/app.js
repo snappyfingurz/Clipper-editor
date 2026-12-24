@@ -10,15 +10,13 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const uid = () => Math.random().toString(36).slice(2, 9);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const isPro = () => document.body.dataset.mode === 'pro';
 
-// times: M:SS.f, or M:SS:FF (frames) in Pro mode
-function fmt(t, frames = isPro()) {
+// times: M:SS.f
+function fmt(t) {
   t = Math.max(0, t || 0);
-  if (frames) { const f = Math.round(t * FPS), m = Math.floor(f / (60 * FPS)), s = Math.floor(f / FPS) % 60; return `${m}:${String(s).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; }
   const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`;
 }
-const fmtShort = (t) => fmt(t, false).replace(/\.\d$/, '');
+const fmtShort = (t) => fmt(t).replace(/\.\d$/, '');
 
 async function api(url, opt = {}) {
   try {
@@ -726,11 +724,11 @@ function changed(o = {}) { drawAll(); save(); refreshInspector(); if (o.tl) rend
 const inspOpen = JSON.parse(localStorage.getItem('inspOpen') || '{}');
 let inspRefresh = [];
 function refreshInspector() { for (const f of inspRefresh) f(); }
-function group(kind, gid, title, { open = false, pro = false, first = false } = {}, ...kids) {
+function group(kind, gid, title, { open = false, first = false } = {}, ...kids) {
   const key = `${kind}:${gid}`, isOpen = first || (inspOpen[key] ?? open);
-  const box = h('section', { class: 'grp-box' + (isOpen ? '' : ' closed') + (pro ? ' pro' : ''), 'data-gid': gid });
+  const box = h('section', { class: 'grp-box' + (isOpen ? '' : ' closed'), 'data-gid': gid });
   const head = first ? h('h3', { class: 'grp-head' }, title)
-    : h('button', { class: 'grp-head', 'aria-expanded': String(isOpen) }, icon('chev-down', 'chev'), title, pro ? h('span', { class: 'pro-tag' }, 'PRO') : null);
+    : h('button', { class: 'grp-head', 'aria-expanded': String(isOpen) }, icon('chev-down', 'chev'), title);
   if (!first) head.onclick = () => {
     const o = box.classList.toggle('closed'); head.setAttribute('aria-expanded', String(!o));
     inspOpen[key] = !o; localStorage.setItem('inspOpen', JSON.stringify(inspOpen)); drawSource();
@@ -885,15 +883,6 @@ function inspProject() {
         () => { pushUndo('Auto gameplay position'); s.game_x = null; renderInspector(); changed(); }, { cls: 'btn sm block', disabled: s.game_x == null, hint: 'Put the gameplay back in the automatic spot: centred, away from the webcam' }))] : null,
     checkCtl('Show spoken captions', () => s.show_caps, (v) => { pushUndo(v ? 'Show captions' : 'Hide captions'); s.show_caps = v; changed({ tl: true }); },
       { hint: 'Burn the spoken-word captions into the short' }));
-  const box = group('none', 'boxes', 'Webcam & gameplay, exact', { pro: true },
-    slider({ label: 'Webcam left', min: 0, max: 95, unit: '%', get: () => Math.round(s.cam[0] * 100), set: (v) => { s.cam[0] = v / 100; s.cam[2] = Math.min(s.cam[2], 1 - s.cam[0]); changed(); }, id: 'camX' }),
-    slider({ label: 'Webcam top', min: 0, max: 95, unit: '%', get: () => Math.round(s.cam[1] * 100), set: (v) => { s.cam[1] = v / 100; s.cam[3] = Math.min(s.cam[3], 1 - s.cam[1]); changed(); }, id: 'camY' }),
-    slider({ label: 'Webcam width', min: 5, max: 100, unit: '%', get: () => Math.round(s.cam[2] * 100), set: (v) => { s.cam[2] = Math.min(v / 100, 1 - s.cam[0]); changed(); }, id: 'camW' }),
-    slider({ label: 'Webcam height', min: 5, max: 100, unit: '%', get: () => Math.round(s.cam[3] * 100), set: (v) => { s.cam[3] = Math.min(v / 100, 1 - s.cam[1]); changed(); }, id: 'camH' }),
-    sSlider('game_zoom', 'Gameplay zoom', 35, 300, { scale: 100, step: 5, unit: '%', def: 100, id: 'gameZoom', hint: '100 fills the gameplay area. Higher zooms in; lower shows more, over a blurred copy.' }),
-    slider({ label: 'Gameplay left ↔ right', min: 0, max: 100, unit: '%', def: null, id: 'gameX', get: () => { const g = gameCrop(s); return Math.round((s.game_x != null ? s.game_x : g.x + g.w / 2) * 100); }, set: (v) => { s.game_x = v / 100; changed(); } }),
-    sSlider('game_y', 'Gameplay up ↕ down', 0, 100, { scale: 100, unit: '%', def: 50, id: 'gameY', disabled: () => s.game_zoom <= 1, hint: 'Zoom in above 100% first: until then the gameplay already uses the full height.' }));
-  if (!split) box.hidden = true;
   const ideas = group('none', 'ideas', 'Hook & title ideas', {}, ideasBlock(true));
   const post = group('none', 'post', 'Post caption', {},
     textField('Title (also the file name)', () => s.title, (v) => { s.title = v; s.auto_text = false; $('#projTitle').value = v; save(); }, { undo: 'Rename' }),
@@ -905,7 +894,7 @@ function inspProject() {
     sSlider('orig_volume', "Clip's own sound", 0, 200, { scale: 100, step: 5, unit: '%', def: 100, after: () => { renderTL(); syncAudio(); changed(); }, hint: '100 = as recorded, 0 = silent.' }));
   const caps = group('none', 'captions', 'Captions', {}, captionsMakeBlock(),
     h('p', { class: 'hint' }, st.caps.length ? `${st.caps.length} lines. Click one on the timeline, or the captions on the preview, to edit and style them.` : 'No captions yet.'));
-  return [layout, box, caps, ideas, post, sound];
+  return [layout, caps, ideas, post, sound];
 }
 function postText() { const s = st.s; return `${s.title}\n\n${s.mention} ${s.hashtags}`.replace(/\n\n\s+/, '\n\n').trim(); }
 async function copyPost() { flashStatus((await copyText(postText())) ? 'Post caption copied' : "Couldn't copy: your browser blocked the clipboard"); }
@@ -971,7 +960,7 @@ function inspPieces() {
 }
 function replaceBlock(it) {
   const opts = [...st.media.map((m) => ({ ...m, src: 'media' })), ...st.videos.filter((v) => v.name !== st.name).map((v) => ({ name: v.name, kind: 'video', duration: v.duration, src: 'clips' }))];
-  if (!opts.length) return h('p', { class: 'hint' }, 'Add videos or photos in the Media bin first.');
+  if (!opts.length) return h('p', { class: 'hint' }, 'Add videos or photos to Media first.');
   const sl = h('select', { 'aria-label': 'Replace with' }, opts.map((m, i) => h('option', { value: i }, `${m.kind === 'image' ? 'Photo' : 'Video'} · ${m.name}`)));
   return h('div', {}, h('label', { class: 'fld' }, 'File', sl), btn('Replace', () => {
     const m = opts[+sl.value]; pushUndo('Replace media');
@@ -1092,10 +1081,6 @@ function addCaption() {
 let capConfirm = false;
 function captionsMakeBlock() {
   const box = h('div');
-  const opts = h('div', { class: 'grid2 pro' },
-    h('label', { class: 'fld', 'data-hint': "'small' is more accurate but needs about 1 GB of free memory. The first use downloads the model." }, 'Accuracy',
-      h('select', { id: 'capModel' }, h('option', { value: 'base' }, 'base (lighter)'), h('option', { value: 'small' }, 'small (more accurate)'))),
-    h('label', { class: 'fld' }, 'Words per line', h('input', { type: 'number', id: 'capWords', min: 1, max: 8, value: localStorage.getItem('capWords') || 3 })));
   const go = () => {
     if (st.caps.length && !capConfirm) { capConfirm = true; renderInspector(); return; }
     capConfirm = false; makeCaptions();
@@ -1105,8 +1090,6 @@ function captionsMakeBlock() {
   else box.append(btn(st.captioning ? 'Making captions…' : st.caps.length ? 'Remake captions for this clip' : 'Make captions for this clip', go,
     { ic: 'mic', cls: 'btn sm block', disabled: st.captioning, hint: 'Listens to the clip and writes the spoken words as timed captions. Everything stays editable.' }));
   if (st.capMsg) box.append(banner(...st.capMsg));
-  box.append(opts);
-  setTimeout(() => { const m = $('#capModel'); if (m) m.value = localStorage.getItem('capModel') || 'base'; });
   return box;
 }
 
@@ -1162,9 +1145,7 @@ async function autoDetect(manual) {
 
 async function makeCaptions() {
   const name = st.name;
-  const model = ($('#capModel') && isPro() ? $('#capModel').value : localStorage.getItem('capModel')) || 'base';
-  const words = +(($('#capWords') && $('#capWords').value) || 3);
-  localStorage.setItem('capModel', model); localStorage.setItem('capWords', words);
+  const model = localStorage.getItem('capModel') || 'base', words = +localStorage.getItem('capWords') || 3;
   st.captioning = true; st.capMsg = ['info', 'Listening to the clip… (the first time also downloads the model)']; renderInspector(); job('caps', 'Making captions…');
   const r = await api(`/api/video/${enc(name)}/transcribe`, { method: 'POST', body: { model, max_words: words } });
   st.captioning = false; job('caps', null);
@@ -1299,7 +1280,7 @@ document.addEventListener('pointerdown', (e) => {
 $('#menuBtn').onclick = (e) => popover($('#menu'), e.currentTarget, [
   'Switch clip',
   ...st.videos.slice(0, 12).map((v) => [v.name, () => openVideo(v.name), 'film', { on: v.name === st.name }]),
-  ...(st.videos.length > 12 ? [['All clips…', () => openBin('clips'), 'film']] : []),
+  ...(st.videos.length > 12 ? [['All clips…', () => showMedia('clipList'), 'film']] : []),
   null,
   ['Keyboard shortcuts', showKeys, 'keyboard', { key: '?' }],
   [document.body.classList.contains('hints-off') ? 'Turn hover hints on' : 'Turn hover hints off', toggleHints, 'info'],
@@ -1316,16 +1297,16 @@ $('#sheet').onclick = (e) => { if (e.target === $('#sheet')) closeSheet(); };
 const KEYS = [['Space', 'Play / pause'], ['← →', 'One frame (Shift: one second)'], ['Home / End', 'Start / end'], ['S or Ctrl+B', 'Split at the playhead'],
   ['Del', 'Delete the selection (closes the gap)'], ['Q / W', 'Delete left / right of the playhead (closes the gap)'], ['I then O', 'Start / Stop: keep only the part between them'], ['R', 'Freeze frame at the playhead'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Ctrl+C / Ctrl+V', 'Copy / paste pieces or sounds at the playhead'],
   ['P', 'Main track magnet on/off (off: deleting leaves gaps, nothing slides)'], ['N', 'Snapping on/off'], ['+ / −', 'Zoom the timeline'], ['Shift+Z', 'Fit the whole short'], ['F', 'Full preview (Esc to leave)'],
-  ['\\ (hold)', 'Compare with the original'], ['[ / ]', 'Hide / show the bins and the inspector'], ['F6', 'Move between panels'],
-  ['Esc', 'Deselect / close'], ['Ctrl+E', 'Export'], [', / .', 'Pro: trim the selected piece’s end by one frame (Alt: its start)'], ['?', 'This list']];
+  ['\\ (hold)', 'Compare with the original'], ['[ / ]', 'Hide / show the media and the inspector'], ['F6', 'Move between panels'],
+  ['Esc', 'Deselect / close'], ['Ctrl+E', 'Export'], ['?', 'This list']];
 function showKeys() { openSheet('Keyboard shortcuts', h('div', { class: 'keys' }, KEYS.flatMap(([k, d]) => [h('div', { class: 'k' }, h('kbd', {}, k)), h('div', {}, d)]))); }
 
 // ================================================================ status bar ====
 // left: what the thing under the mouse does (+ its key); right: background jobs
 let hintTimer = null, tempUntil = 0;
-const idleHint = () => document.body.dataset.view === 'watch' ? 'Switch channels on, press Start watching, and follow what happens in Activity. Alt+1 / 2 / 3 switch between Watch, Library and Edit.'
+const idleHint = () => document.body.dataset.view === 'watch' ? 'Paste a link to start clipping, or switch channels on and press Start watching. Alt+1 / 2 / 3 switch between Watch, Library and Edit.'
   : document.body.dataset.view === 'library' ? 'Click a clip to watch it. Edit short opens the automatic short with everything still changeable; Raw clip starts fresh.'
-  : !st.s ? 'Get a clip from Google Drive to start.' : sel.kind ? 'Esc deselects · Del deletes · ? shows every shortcut' : 'Space plays · S splits · click anything on the timeline or preview to change it · ? shows every shortcut';
+  : !st.s ? 'Choose a video, or open a clip from the Library.' : sel.kind ? 'Esc deselects · Del deletes · ? shows every shortcut' : 'Space plays · S splits · click anything on the timeline or preview to change it · ? shows every shortcut';
 function setHint(text, key) {
   if (performance.now() < tempUntil) return;
   const el = $('#hintLine'); el.replaceChildren();
@@ -1388,22 +1369,13 @@ $('#projTitle').addEventListener('input', (e) => {
 $('#projTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); });
 
 // ================================================================ ② the bins ====
-const BIN_TITLE = { clips: 'Clips', media: 'Media', audio: 'Audio', import: 'Import' };
-let bin = localStorage.getItem('bin') || 'clips';
-function openBin(b, unfold = true) {
-  bin = b; localStorage.setItem('bin', b);
-  if (unfold && document.body.classList.contains('rail-closed')) toggleRail();
-  $$('.rail-tabs [data-bin]').forEach((x) => { const on = x.dataset.bin === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', String(on)); });
-  $$('.bin').forEach((s) => { s.hidden = s.dataset.bin !== b; });
-  $('#binTitle').textContent = BIN_TITLE[b];
-  $('#binSearch').value = ''; renderBins();
+function showMedia(list) {                          // unfold the panel and bring that part of it into view
+  if (document.body.classList.contains('rail-closed')) toggleRail();
+  if ($('#binSearch').value) { $('#binSearch').value = ''; renderBins(); }
+  const el = $(`#${list}`); el.previousElementSibling.scrollIntoView({ block: 'nearest' }); el.scrollIntoView({ block: 'nearest' });
 }
-$$('.rail-tabs [data-bin]').forEach((b) => b.onclick = () => {
-  if (b.dataset.bin === bin && !document.body.classList.contains('rail-closed')) return toggleRail();
-  openBin(b.dataset.bin);
-});
-$$('[data-goto]').forEach((b) => b.onclick = () => openBin(b.dataset.goto));
-function toggleRail() { const c = document.body.classList.toggle('rail-closed'); localStorage.setItem('railClosed', c ? '1' : '0'); $('#railCollapse').setAttribute('aria-label', c ? 'Show the bins' : 'Collapse the bins'); }
+$('#railMedia').onclick = () => toggleRail();
+function toggleRail() { const c = document.body.classList.toggle('rail-closed'); localStorage.setItem('railClosed', c ? '1' : '0'); $('#railCollapse').setAttribute('aria-label', c ? 'Show the media' : 'Hide the media'); }
 $('#railCollapse').onclick = toggleRail;
 $('#binSearch').oninput = renderBins;
 const matches = (name) => { const q = $('#binSearch').value.trim().toLowerCase(); return !q || name.toLowerCase().includes(q); };
@@ -1429,15 +1401,16 @@ function confirmDel(f, label) {                     // two clicks: "Delete" then
 }
 let lastBinKey = '';
 function renderBins(force = true) {
-  const key = JSON.stringify([bin, st.videos.map((v) => [v.name, v.edited]), st.media, st.audio, st.name, listening, $('#binSearch').value]);
+  const key = JSON.stringify([st.videos.map((v) => [v.name, v.edited]), st.media, st.audio, st.name, listening, $('#binSearch').value]);
   if (!force && key === lastBinKey) return;
   lastBinKey = key;
-  const counts = { clips: st.videos.length, media: st.media.length, audio: st.audio.length, import: 0 };
-  $('#binCount').textContent = bin !== 'import' && counts[bin] ? counts[bin] : '';
-  $('.bin-search').hidden = bin === 'import' || counts[bin] <= 8;
+  const n = st.videos.length + st.media.length + st.audio.length;
+  $('#binCount').textContent = n || '';
+  $('.bin-search').hidden = n <= 8;
+  $('#mediaHead').hidden = !st.media.length; $('#audioHead').hidden = !st.audio.length;
   // clips
   const cl = $('#clipList'); cl.replaceChildren();
-  if (!st.videos.length) cl.append(h('div', { class: 'dropzone big' }, 'No clips yet.', btn('Get clips from Google Drive', () => openBin('import'), { cls: 'btn sm primary', ic: 'drive' })));
+  if (!st.videos.length) cl.append(h('div', { class: 'empty' }, 'No clips yet. Press New clip, or open one from the Library.'));
   for (const v of st.videos.filter((x) => matches(x.name))) {
     cl.append(binItem({ thumb: stripThumb('clips', v.name), name: v.name, on: v.name === st.name,
       meta: `${fmtShort(v.duration)} · ${v.mb} MB${v.edited ? ' · edited' : ''}`, onclick: () => openVideo(v.name),
@@ -1447,7 +1420,6 @@ function renderBins(force = true) {
   }
   // media
   const ml = $('#mediaList'); ml.replaceChildren();
-  $('#dropZone').classList.toggle('big', !st.media.length);
   for (const m of st.media.filter((x) => matches(x.name))) {
     const url = `/media/lib/media/${enc(m.name)}`, mm = { ...m, src: 'media' };
     ml.append(binItem({ thumb: m.kind === 'image' ? h('div', { class: 'thumb' }, h('img', { loading: 'lazy', src: url, alt: '' })) : stripThumb('media', m.name),
@@ -1461,7 +1433,6 @@ function renderBins(force = true) {
   }
   // audio
   const al = $('#audioList'); al.replaceChildren();
-  if (!st.audio.length) al.append(h('div', { class: 'empty' }, 'No sounds yet.'));
   for (const a of st.audio.filter((x) => matches(x.name))) {
     const on = listening === a.name;
     const lis = h('button', { class: 'ib', 'aria-label': on ? 'Stop listening' : 'Listen', onclick: () => {
@@ -1469,126 +1440,52 @@ function renderBins(force = true) {
       renderBins();
     } }, icon(on ? 'pause' : 'play'));
     al.append(binItem({ cls: 'audio', thumb: lis, name: a.name, meta: fmtShort(a.duration), onclick: () => addOverlay(a.name),
-      hint: 'Click or press + to add it to the short at the playhead. ▶ listens first.', acts: st.s ? [addBtn(() => addOverlay(a.name), 'Add at the playhead')] : [] }));
+      hint: 'Click or press + to add it to the short at the playhead. ▶ listens first.', acts: [st.s ? addBtn(() => addOverlay(a.name), 'Add at the playhead') : null, confirmDel(async () => {
+        if (st.s && (st.s.overlays || []).some((ov) => ov.file === a.name)) return flashStatus(`${a.name} is on this timeline: remove it from there first, or the short can't export.`);
+        if (listening === a.name) { listen.pause(); listening = null; }
+        await api(`/api/media/${enc(a.name)}?kind=audio`, { method: 'DELETE' }); poll(true);
+      }, 'Delete this sound')] }));
   }
 }
 const listen = new Audio(); let listening = null;
 listen.addEventListener('ended', () => { listening = null; renderBins(); });
 
-// uploads into the media library
-function uploadFile(f) {
+// uploads: videos and photos into the media library, sounds next to them; asClip = a video to edit as its own short
+function uploadFile(f, asClip = false) {
   return new Promise((resolve) => {
     const row = h('div', { class: 'dl' }, h('span', { class: 'dl-name' }, `Uploading ${f.name}`), h('div', { class: 'bar' }, h('i')));
     $('#uploadMsg').append(row);
     const x = new XMLHttpRequest();
-    x.open('POST', `/api/media/upload?name=${enc(f.name)}`);
+    x.open('POST', `/api/media/upload?name=${enc(f.name)}${asClip ? '&as=clip' : ''}`);
     x.upload.onprogress = (e) => { if (e.lengthComputable) row.querySelector('.bar i').style.width = `${e.loaded / e.total * 100}%`; };
     x.onload = async () => {
       let r = {}; try { r = JSON.parse(x.responseText); } catch { r = { error: x.statusText }; }
       if (r.error) { row.replaceWith(banner('err', `${f.name}: ${r.error}`)); resolve(null); return; }
       row.remove();
       await poll(true);
+      if (r.kind === 'audio' || r.kind === 'clip') return resolve({ name: r.name, kind: r.kind });
       const m = st.media.find((y) => y.name === r.name);
       resolve(m ? { ...m, src: 'media' } : { name: r.name, kind: r.kind, src: 'media', duration: 5 });
     };
-    x.onerror = () => { row.replaceWith(banner('err', `${f.name}: upload failed`, [['Try again', () => uploadFile(f)]])); resolve(null); };
+    x.onerror = () => { row.replaceWith(banner('err', `${f.name}: upload failed`, [['Try again', () => uploadFile(f, asClip)]])); resolve(null); };
     x.send(f);
   });
 }
-async function uploadAll(files) { for (const f of files) await uploadFile(f); }
+async function uploadAll(files) {
+  for (const f of files) {
+    if (!st.videos.length && /^video\//.test(f.type)) await newClip(f);     // nothing to edit yet: the first video is the clip
+    else await uploadFile(f);
+  }
+}
+async function newClip(f) { const m = await uploadFile(f, true); if (m) await openVideo(m.name); }
+$('#newClipBtn').onclick = $('#emptyPick').onclick = () => $('#newClipInput').click();
+$('#newClipInput').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) newClip(f); };
 $('#uploadBtn').onclick = () => $('#uploadInput').click();
 $('#uploadInput').onchange = (e) => { uploadAll([...e.target.files]); e.target.value = ''; };
 const dz = $('#dropZone');
 dz.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); dz.classList.add('over'); } });
 dz.addEventListener('dragleave', () => dz.classList.remove('over'));
 dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); uploadAll([...e.dataTransfer.files]); });
-
-// ---- import from Google Drive (clips or sounds) ----
-let importKind = 'video';
-const KIND = { video: { what: 'video(s)', head: 'Google Drive · clips' }, audio: { what: 'audio file(s)', head: 'Google Drive · music & sounds' } };
-$$('#importSeg button').forEach((b) => b.onclick = () => {
-  importKind = b.dataset.kind; $$('#importSeg button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
-});
-$('#driveAll').onclick = async () => {
-  const url = $('#driveUrl').value.trim(), k = KIND[importKind];
-  if (!url) return setMsg($('#driveMsg'), 'warn', 'Paste a Google Drive link first.');
-  setMsg($('#driveMsg'), 'info', 'Reading the link…');
-  const r = await api('/api/drive/download', { method: 'POST', body: { url, kind: importKind } });
-  if (r.error) return setMsg($('#driveMsg'), 'err', r.error, [['Try again', () => $('#driveAll').click()]]);
-  setMsg($('#driveMsg'), 'ok', `Downloading ${r.queued} new ${k.what} in the background` + (r.skipped ? `, skipping ${r.skipped} you already have.` : '.'));
-  poll(true);
-};
-$('#driveOpen').onclick = () => openDrive(importKind);
-$('#driveUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#driveOpen').click(); });
-async function openDrive(kind) {
-  const k = KIND[kind], url = $('#driveUrl').value.trim();
-  if (!url) return setMsg($('#driveMsg'), 'warn', 'Paste a Google Drive link first.');
-  setMsg($('#driveMsg'), 'info', 'Opening…');
-  const r = await api('/api/drive/open', { method: 'POST', body: { url, kind } });
-  if (r.error && !r.kind) return setMsg($('#driveMsg'), 'err', r.error);
-  setMsg($('#driveMsg'));
-  if (r.kind === 'file') {
-    const m = h('div');
-    openSheet(k.head, h('iframe', { src: `https://drive.google.com/file/d/${r.id}/preview`, allow: 'autoplay; fullscreen' }),
-      h('p', { class: 'hint' }, "If the player says you need access, the file isn't shared as 'Anyone with the link'."),
-      h('div', { class: 'row' }, btn('Download this file', async () => {
-        const res = await api('/api/drive/download', { method: 'POST', body: { files: [{ id: r.id, name: null }], kind } });
-        setMsg(m, res.error ? 'err' : 'ok', res.error || 'Downloading in the background. Progress is in the status bar.'); poll(true);
-      }, { cls: 'btn primary', ic: 'import' })), m);
-    return;
-  }
-  if (r.error) return openSheet(k.head, banner('err', r.error, [['Try again', () => openDrive(kind)]]));
-  if (!r.files.length) return openSheet(k.head, banner('info', `No ${k.what} found in this folder (or it isn't shared publicly).`));
-  const go = h('button', { class: 'btn primary go' }), m = h('div');
-  const grid = h('div', { class: 'pick-grid' + (kind === 'audio' ? ' audio' : '') });
-  for (const f of r.files) {
-    const cb = h('input', { type: 'checkbox' });
-    const th = h('div', { class: 'tthumb', title: 'Play' },
-      kind === 'audio' ? icon('music') : h('img', { loading: 'lazy', alt: '', src: `https://drive.google.com/thumbnail?id=${enc(f.id)}&sz=w320`, onerror: (e) => e.target.replaceWith(icon('film')) }),
-      h('span', { class: 'play' }, icon('play')), f.have ? h('span', { class: 'badge' }, 'Downloaded') : null);
-    th.onclick = () => playDrive(f, cb);
-    const t = h('div', { class: 'tile' + (f.have ? ' have' : ''), title: f.name }, h('label', { class: 'tile-top' }, cb, h('span', { class: 'tile-name' }, f.name)), th);
-    t.file = f; grid.append(t);
-  }
-  const boxes = () => [...grid.children].map((t) => [t, t.querySelector('input')]);
-  const count = () => { let n = 0; for (const [t, b] of boxes()) { t.classList.toggle('on', b.checked); n += b.checked; } go.textContent = `Download ${n} selected`; go.disabled = !n; };
-  grid.onchange = count;
-  const selBtn = (label, f) => btn(label, () => { for (const [t, b] of boxes()) b.checked = f(t); count(); });
-  go.onclick = async () => {
-    const files = boxes().filter(([, b]) => b.checked).map(([t]) => t.file);
-    const res = await api('/api/drive/download', { method: 'POST', body: { files, kind } });
-    setMsg(m, res.error ? 'err' : 'ok', res.error || `Downloading ${res.queued} ${k.what} in the background. Progress is in the status bar.`); poll(true);
-  };
-  openSheet(`${k.head} · ${r.files.length} ${k.what}`, h('div', { class: 'pick-bar' }, selBtn('Select all', () => true), selBtn('Select new', (t) => !t.file.have), selBtn('Clear', () => false), go), m, grid);
-  count();
-}
-function playDrive(f, cb) {                         // Google's own player, without downloading
-  const back = $('#sheetBody').cloneNode(false); const kids = [...$('#sheetBody').childNodes], title = $('#sheetTitle').textContent;
-  const pick = h('input', { type: 'checkbox' }); pick.checked = cb.checked;
-  pick.onchange = () => { cb.checked = pick.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); };
-  $('#sheetBody').replaceChildren(h('div', { class: 'row' }, btn('Back to the list', () => { $('#sheetBody').replaceChildren(...kids); $('#sheetTitle').textContent = title; }, { ic: 'chev-left' }),
-    h('label', { class: 'check' }, pick, 'Select'), h('span', { class: 'grow' })),
-    h('iframe', { src: `https://drive.google.com/file/d/${enc(f.id)}/preview`, allow: 'autoplay; fullscreen', allowfullscreen: true }));
-  $('#sheetTitle').textContent = f.name; void back;
-}
-function showDownloads(jobs) {
-  const box = $('#downloads'); box.replaceChildren();
-  const done = jobs.filter((j) => j.state === 'done').length;
-  const active = jobs.filter((j) => j.state === 'queued' || j.state === 'downloading');
-  const failed = jobs.filter((j) => j.state === 'failed');
-  const speed = jobs.filter((j) => j.state === 'downloading').reduce((a, j) => a + j.speed, 0);
-  const got = active.reduce((a, j) => a + j.got, 0), tot = active.reduce((a, j) => a + (j.total || 0), 0);
-  job('dl', active.length ? `Downloading ${active.length} · ${(speed / 1e6).toFixed(1)} MB/s` : failed.length ? `${failed.length} download${failed.length > 1 ? 's' : ''} failed` : null,
-    active.length && tot ? got / tot : undefined, failed.length && !active.length ? 'err' : null);
-  if (!jobs.length) { box.append(h('p', { class: 'hint' }, 'Nothing downloading.')); return; }
-  box.append(h('p', { class: 'hint num' }, `${done} done · ${active.length} left${failed.length ? ` · ${failed.length} failed` : ''}${active.length ? ` · ${(speed / 1e6).toFixed(1)} MB/s` : ''}`));
-  for (const j of active) {
-    const f = j.total ? j.got / j.total : 0;
-    box.append(h('div', { class: 'dl' }, h('span', { class: 'dl-name' }, `${j.kind === 'audio' ? 'Sound: ' : ''}${j.name}`),
-      h('span', { class: 'num' }, j.state === 'queued' ? 'Waiting…' : `${(j.got / 1e6).toFixed(0)} / ${(j.total / 1e6).toFixed(0)} MB`), h('div', { class: 'bar' }, h('i', { style: `width:${f * 100}%` }))));
-  }
-  for (const j of failed) box.append(banner('err', `${j.name}: ${j.err}`, [['Open the link in Drive', () => window.open($('#driveUrl').value || 'https://drive.google.com', '_blank', 'noopener')]]));
-}
 
 // ================================================================ audio overlays ====
 // Each overlay: {id, file, start (time in the short), in (seconds into the sound), dur (null = to the end),
@@ -1842,7 +1739,7 @@ function renderTL() {
     blk.addEventListener('pointerdown', (e) => startSoundDrag(e, ov, e.target.classList.contains('l') ? 'left' : e.target.classList.contains('r') ? 'right' : 'move'));
     lane.append(blk); at.append(lane);
   }
-  if (!ovs.length) at.append(h('div', { class: 'tl-track tl-lane tl-empty' }, h('span', {}, 'Add music or sound effects from the Audio bin')));
+  if (!ovs.length) at.append(h('div', { class: 'tl-track tl-lane tl-empty' }, h('span', {}, 'Drop music or sound effects into Media, then press + on them')));
   // row names
   const heads = $('#tlHeads');
   heads.replaceChildren(h('div', { class: 'h-ruler' }),
@@ -1939,29 +1836,11 @@ function scrub(e) {
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 }
 $('#tlRuler').addEventListener('pointerdown', scrub);
-// empty track space: click = deselect + move the playhead; Pro: drag = marquee select
+// empty track space: click = deselect + move the playhead
 $('#tlContent').addEventListener('pointerdown', (e) => {
   const tr = e.target.closest('.tl-track');
   if (!tr || (e.target !== tr && !e.target.closest('.tl-empty'))) return;
-  if (!isPro()) { setSel(null); scrub(e); return; }
-  e.preventDefault();
-  const box = $('#tlContent').getBoundingClientRect(), x0 = e.clientX - box.left, y0 = e.clientY - box.top, mq = $('#tlMarquee');
-  let moved = false;
-  const mv = (ev) => {
-    const x1 = ev.clientX - box.left, y1 = ev.clientY - box.top;
-    if (!moved && Math.hypot(x1 - x0, y1 - y0) < 4) return;
-    moved = true; mq.hidden = false;
-    Object.assign(mq.style, { left: `${Math.min(x0, x1)}px`, top: `${Math.min(y0, y1)}px`, width: `${Math.abs(x1 - x0)}px`, height: `${Math.abs(y1 - y0)}px` });
-  };
-  const up = (ev) => {
-    window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); mq.hidden = true;
-    if (!moved) { setSel(null); if (play.on) playStop(); seekT(timeAt(ev)); return; }
-    const r = mq.getBoundingClientRect(), hit = (el) => { const b = el.getBoundingClientRect(); return b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom; };
-    const pieces = $$('#tlVideo .blk').filter(hit).map((el) => el.dataset.id);
-    const sounds = (st.s.overlays || []).filter((ov, i) => { const el = $$('#tlAudio .blk.sound')[i]; return el && hit(el); }).map((ov) => ov.id);
-    if (pieces.length) setSel('piece', pieces); else if (sounds.length) setSel('sound', sounds); else setSel(null);
-  };
-  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  setSel(null); scrub(e);
 });
 
 // ---- selection ----
@@ -2506,21 +2385,13 @@ function paste() {
     st.s.overlays.push(...add); setSel('sound', add.map((x) => x.id)); overlaysChanged();
   }
 }
-function nudgePiece(dir, startEdge) {               // Pro: , / . trim the selected piece by one frame
-  if (sel.kind !== 'piece' || sel.ids.length !== 1) return flashStatus('Select one piece first');
-  const it = st.s.timeline.find((x) => x.id === sel.ids[0]), f = dir / FPS;
-  pushUndo(startEdge ? 'Trim start' : 'Trim end', 'nudge');
-  if (isStill(it)) it.dur = Math.max(0.3, it.dur + f);
-  else if (startEdge) it.in = clamp(it.in + f, 0, it.out - 0.2);
-  else it.out = clamp(it.out + f, it.in + 0.2, fullLen(it));
-  timelineChanged();
-}
 $('#tlSplit').onclick = splitAtHead;
 $('#tlDelLeft').onclick = () => deleteSide(true);
 $('#tlDelRight').onclick = () => deleteSide(false);
 $('#tlFreeze').onclick = freezeFrame;
 $('#tlDelete').onclick = deleteSelected;
-$('#tlAdd').onclick = (e) => popover($('#menu'), e.currentTarget, [['A video or photo…', () => openBin('media'), 'image'], ['Another clip…', () => openBin('clips'), 'film'], ['A sound…', () => openBin('audio'), 'music']]);
+$('#tlAdd').onclick = (e) => popover($('#menu'), e.currentTarget, [['From this PC…', () => $('#uploadInput').click(), 'import'], ['Another clip…', () => showMedia('clipList'), 'film'],
+  ...(st.media.length ? [['A video or photo…', () => showMedia('mediaList'), 'image']] : []), ...(st.audio.length ? [['A sound…', () => showMedia('audioList'), 'music']] : [])]);
 
 // ---- drop bin items (or files from the computer) onto the video track ----
 const vtrack = $('#tlVideo');
@@ -2530,7 +2401,7 @@ vtrack.addEventListener('drop', async (e) => {
   e.preventDefault(); $('#tlDrop').hidden = true;
   const T = dropTime(e), j = e.dataTransfer.getData('application/x-media');
   if (j) { insertMedia(JSON.parse(j), T); return; }
-  for (const f of e.dataTransfer.files || []) { const m = await uploadFile(f); if (m) insertMedia(m, T); }
+  for (const f of e.dataTransfer.files || []) { const m = await uploadFile(f); if (m) m.kind === 'audio' ? addOverlay(m.name) : insertMedia(m, T); }
 });
 function dropTime(e) {
   const T = timeAt(e);
@@ -2603,14 +2474,6 @@ $('#inspTab').onclick = () => toggleInsp(false);
 if (localStorage.getItem('inspClosed') === '1' || (!localStorage.getItem('inspClosed') && innerWidth < 1280)) { document.body.classList.add('insp-closed'); $('#inspTab').hidden = false; }
 if (localStorage.getItem('railClosed') === '1' || (!localStorage.getItem('railClosed') && innerWidth < 1024)) document.body.classList.add('rail-closed');
 
-// Simple / Pro
-function setMode(m) {
-  document.body.dataset.mode = m; localStorage.setItem('mode', m);
-  $$('#modeSeg button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-  renderTL(); renderInspector(); updateTime();
-}
-$$('#modeSeg button').forEach((b) => b.onclick = () => setMode(b.dataset.mode));
-
 // preview frame: clean / safe zones / original
 function setFrame(f) {
   view.frame = f;
@@ -2681,7 +2544,6 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'Z' && e.shiftKey) { tl.fit = true; fitZoom(); }
   else if (k === '+' || k === '=') { tl.fit = false; setZoom(tl.pps * 1.5); }
   else if (k === '-' || k === '_') { tl.fit = false; setZoom(tl.pps / 1.5); }
-  else if ((k === ',' || k === '.') && isPro()) { e.preventDefault(); nudgePiece(k === ',' ? -1 : 1, e.altKey); }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') {
     e.preventDefault(); if (play.on) playStop();
     seekT(play.T + (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / FPS));
@@ -2706,24 +2568,22 @@ async function poll(soon = false) {
     if (key !== lastVideos) {
       lastVideos = key;
       $('#exportBtn').disabled = !r.videos.length; $('#exportBtn').title = r.videos.length ? '' : 'Add a clip first';
-      if (!r.videos.length) { document.body.classList.add('noclip'); $('#emptyCard').hidden = false; $('#stageWrap').hidden = true; if (!st.name) openBin('import'); }
+      if (!r.videos.length) { document.body.classList.add('noclip'); $('#emptyCard').hidden = false; $('#stageWrap').hidden = true; }
       if (!st.name && r.videos.length) { const last = localStorage.getItem('lastClip'); openVideo(r.videos.some((v) => v.name === last) ? last : r.videos[0].name); }
     }
     const akey = JSON.stringify(r.audio || []);
     if (akey !== lastAudio) { lastAudio = akey; st.audio = r.audio || []; st.audioDur = Object.fromEntries(st.audio.map((a) => [a.name, a.duration])); renderTL(); refreshInspector(); }
     st.media = r.media || [];
     renderBins(false);
-    showDownloads(r.downloads || []);
     const jb = st.renderJob && r.renders[st.renderJob];
     if (jb) { showExport(jb); if (jb.state === 'done' || jb.state === 'failed') st.renderJob = null; }
   }
-  const busy = (r.downloads || []).some((j) => j.state === 'queued' || j.state === 'downloading') || st.renderJob;
+  const busy = st.renderJob;
   pollTimer = setTimeout(poll, busy || soon ? 1000 : offline ? 3000 : 6000);
 }
 
 // ---- start ----
-setMode(localStorage.getItem('mode') === 'pro' ? 'pro' : 'simple');
-openBin(bin, false);
+renderTL(); renderInspector(); updateTime(); renderBins();
 undoButtons(); setHint(null);
 document.body.classList.add('noclip'); $('#exportBtn').disabled = true;
 poll();

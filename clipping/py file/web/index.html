@@ -6,7 +6,7 @@
 <title>Shorts studio</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body data-mode="simple">
+<body>
 <!-- icon sprite: 16px grid, 1.5px strokes, currentColor -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
  <defs>
@@ -66,7 +66,6 @@
   <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke-linejoin="round"/></symbol>
   <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
   <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5L5.5 8"/></symbol>
-  <symbol id="i-drive" viewBox="0 0 16 16"><path d="M5.5 2.5h5l4 7-2.5 4h-8L1.5 9.5z"/><path d="M1.5 9.5h13M5.5 2.5l5 7M10.5 2.5l-5 7" opacity=".6"/></symbol>
  </defs>
 </svg>
 
@@ -75,7 +74,7 @@
   <button id="menuBtn" class="ib edit-only" aria-label="Menu" aria-haspopup="true" data-hint="Menu: switch clip, keyboard shortcuts, hints, the output folder"><svg class="ic"><use href="#i-menu"/></svg></button>
   <span class="brand studio-only">Shorts studio</span>
   <nav id="appNav" class="app-nav" role="tablist" aria-label="Sections">
-    <button role="tab" data-view="watch" data-hint="Watch: run the clip watcher on your streamers and see what it's doing" data-key="Alt+1"><svg class="ic"><use href="#i-broadcast"/></svg>Watch<span id="navDot" class="nav-dot" hidden></span></button>
+    <button role="tab" data-view="watch" data-hint="Watch: run the clip watcher on your streamers and paste a link to clip" data-key="Alt+1"><svg class="ic"><use href="#i-broadcast"/></svg>Watch<span id="navDot" class="nav-dot" hidden></span></button>
     <button role="tab" data-view="library" data-hint="Library: every clip and short the watcher made, and your own exports" data-key="Alt+2"><svg class="ic"><use href="#i-library"/></svg>Library</button>
     <button role="tab" data-view="edit" data-hint="Edit: the editor" data-key="Alt+3"><svg class="ic"><use href="#i-pencil"/></svg>Edit</button>
   </nav>
@@ -89,10 +88,7 @@
     <button id="redoBtn" class="ib" aria-label="Redo" data-key="Ctrl+Y"><svg class="ic"><use href="#i-redo"/></svg></button>
   </div>
   <span class="grow"></span>
-  <div id="modeSeg" class="seg edit-only" role="radiogroup" aria-label="Controls shown"
-    data-hint="Simple shows the essentials. Pro adds exact numbers, caption model options and frame-accurate tools. Your edit stays the same.">
-    <button role="radio" data-mode="simple">Simple</button><button role="radio" data-mode="pro">Pro</button>
-  </div>
+  <div id="setupBox" class="setup-box studio-only"></div>
   <div class="cta-wrap edit-only">
     <button id="exportBtn" class="cta" data-hint="Export: renders the finished short into 'ready to upload', with its post caption next to it" data-key="Ctrl+E">
       <svg class="ic"><use href="#i-export"/></svg><span id="exportLbl">Export</span></button>
@@ -102,52 +98,33 @@
 
 <div id="ws">
   <!-- ② LEFT RAIL -->
-  <aside id="rail" aria-label="Media bins">
-    <nav class="rail-tabs" role="tablist" aria-label="Bins" aria-orientation="vertical">
-      <button role="tab" data-bin="clips" aria-label="Clips" data-hint="Clips: your downloaded clips. Click one to edit it."><svg class="ic"><use href="#i-film"/></svg></button>
-      <button role="tab" data-bin="media" aria-label="Media" data-hint="Media: videos and photos to put in between"><svg class="ic"><use href="#i-image"/></svg></button>
-      <button role="tab" data-bin="audio" aria-label="Audio" data-hint="Audio: music and sound effects to add over the clip"><svg class="ic"><use href="#i-music"/></svg></button>
-      <button role="tab" data-bin="import" aria-label="Import" data-hint="Import: get clips or sounds from a Google Drive link"><svg class="ic"><use href="#i-import"/></svg></button>
+  <aside id="rail" aria-label="Media">
+    <nav class="rail-tabs" aria-label="Media panel">
+      <button id="railMedia" class="on" aria-label="Media" data-hint="Media: your clips, videos, photos and sounds"><svg class="ic"><use href="#i-film"/></svg></button>
       <span class="grow"></span>
-      <button id="railCollapse" class="rail-x" aria-label="Collapse the bins" data-key="[" data-hint="Hide or show the bins panel"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+      <button id="railCollapse" class="rail-x" aria-label="Hide the media" data-key="[" data-hint="Hide or show the media panel"><svg class="ic"><use href="#i-chev-left"/></svg></button>
     </nav>
     <div class="rail-panel">
-      <header class="zhead"><h2 id="binTitle">Clips</h2><span class="grow"></span><span id="binCount" class="dim num"></span></header>
-      <div class="bin-search" hidden><svg class="ic"><use href="#i-search"/></svg><input id="binSearch" type="search" placeholder="Search" aria-label="Search this bin"></div>
+      <header class="zhead"><h2>Media</h2><span class="grow"></span><span id="binCount" class="dim num"></span></header>
+      <div class="bin-search" hidden><svg class="ic"><use href="#i-search"/></svg><input id="binSearch" type="search" placeholder="Search" aria-label="Search your media"></div>
       <div class="zbody" id="binBody">
-        <section class="bin" data-bin="clips"><div id="clipList" class="list"></div></section>
-        <section class="bin" data-bin="media" hidden>
-          <div id="dropZone" class="dropzone" data-hint="Drop videos or photos here to add them to your media">
-            <span>Drop videos or photos</span>
-            <button id="uploadBtn" class="btn sm">Choose files…</button>
-            <input type="file" id="uploadInput" multiple accept="video/*,image/*" hidden>
-          </div>
-          <div id="uploadMsg"></div>
-          <div id="mediaList" class="list"></div>
-        </section>
-        <section class="bin" data-bin="audio" hidden>
-          <div id="audioList" class="list"></div>
-          <button class="btn sm link" data-goto="import" data-hint="Get music or sound effects from a Google Drive link"><svg class="ic"><use href="#i-drive"/></svg>Get sounds from Google Drive</button>
-        </section>
-        <section class="bin" data-bin="import" hidden>
-          <div class="seg full" id="importSeg" role="radiogroup" aria-label="What to import">
-            <button role="radio" data-kind="video" class="on">Clips</button><button role="radio" data-kind="audio">Music &amp; sounds</button>
-          </div>
-          <label class="fld">Google Drive link (a file or a folder)
-            <input id="driveUrl" placeholder="https://drive.google.com/…" autocomplete="off"></label>
-          <p class="hint">Share it as <b>Anyone with the link</b> first, or Google refuses the download.</p>
-          <div class="row">
-            <button id="driveOpen" class="btn" data-hint="Look inside the link and pick what to download">Look inside</button>
-            <button id="driveAll" class="btn primary" data-hint="Download everything at the link that you don't have yet">Get all</button>
-          </div>
-          <div id="driveMsg"></div>
-          <h3 class="sub">Downloads</h3>
-          <div id="downloads"><p class="hint">Nothing downloading.</p></div>
-        </section>
+        <div id="dropZone" class="dropzone" data-hint="Drop videos, photos or sounds here to add them to your media">
+          <span>Drop videos, photos or sounds</span>
+          <button id="uploadBtn" class="btn sm">Choose files…</button>
+          <input type="file" id="uploadInput" multiple accept="video/*,image/*,audio/*" hidden>
+        </div>
+        <div id="uploadMsg"></div>
+        <h3 class="sub bin-h">Clips to edit<span class="grow"></span><button id="newClipBtn" class="btn sm" data-hint="Pick a video from this PC and edit it as its own short"><svg class="ic"><use href="#i-plus"/></svg>New clip</button></h3>
+        <input type="file" id="newClipInput" accept="video/*" hidden>
+        <div id="clipList" class="list"></div>
+        <h3 class="sub bin-h" id="mediaHead">Videos &amp; photos</h3>
+        <div id="mediaList" class="list"></div>
+        <h3 class="sub bin-h" id="audioHead">Sounds</h3>
+        <div id="audioList" class="list"></div>
       </div>
     </div>
   </aside>
-  <div class="gutter v" data-var="--rail-w" data-hint="Drag to resize the bins. Double-click to reset." aria-hidden="true"></div>
+  <div class="gutter v" data-var="--rail-w" data-hint="Drag to resize the media panel. Double-click to reset." aria-hidden="true"></div>
 
   <!-- ③ STAGE -->
   <main id="center" aria-label="Preview">
@@ -155,8 +132,8 @@
       <div id="emptyCard" class="empty-card" hidden>
         <svg class="ic xl"><use href="#i-film"/></svg>
         <h2>Bring in a clip to start</h2>
-        <p>Paste a Google Drive link to a clip or a folder of clips. When it's downloaded, it opens here.</p>
-        <div class="row center"><button class="btn primary" data-goto="import">Paste a Drive link</button></div>
+        <p>Choose a video from this PC, or open a clip from the Library.</p>
+        <div class="row center"><button id="emptyPick" class="btn primary">Choose a video…</button></div>
         <p class="hint">Then pick a layout: <b>webcam on top, gameplay below</b>, or <b>the whole video</b>. Press Space to play.</p>
       </div>
       <div id="stageWrap" class="stage-wrap" hidden>
@@ -218,7 +195,7 @@
     <button id="tlStop" class="btn sm" data-key="O" data-hint="Stop: marks where the part you want ends, and removes everything before Start and after Stop. Ctrl+Z brings it back." disabled><svg class="ic"><use href="#i-mark-out"/></svg><span>Stop</span></button>
     <span class="sep"></span>
     <button id="tlFreeze" class="btn sm" data-key="R" data-hint="Freeze frame: holds the picture at the playhead still for 3 seconds (drag its edge to change that). The clip carries on after it."><svg class="ic"><use href="#i-freeze"/></svg>Freeze frame</button>
-    <button id="tlAdd" class="btn sm" data-hint="Add a video, photo or sound at the playhead (opens the bins)"><svg class="ic"><use href="#i-plus"/></svg>Add media</button>
+    <button id="tlAdd" class="btn sm" data-hint="Add a video, photo or sound at the playhead (opens your media)"><svg class="ic"><use href="#i-plus"/></svg>Add media</button>
     <span class="sep"></span>
     <span id="tlSelInfo" class="dim"></span>
     <span class="grow"></span>
@@ -244,7 +221,6 @@
         <div class="tl-keep" id="tlKeep" hidden></div>
         <div class="tl-head" id="tlHead"></div>
         <div class="tl-drop" id="tlDrop" hidden></div>
-        <div class="tl-marquee" id="tlMarquee" hidden></div>
       </div>
     </div>
   </div>

@@ -87,7 +87,9 @@ python vod_clips.py <link> --dry-run      # list the moments first, download not
    like live clips. Clips are named `tw<vod id>-<time>` / `yt<video id>-<time>`; running the
    same link again skips clips already made.
 
-No chat (or chat replay turned off)? `--mode video --analysis low.ts` finds moments from
+No chat (a normal upload, or chat replay turned off)? It listens to the whole video instead: laughing,
+screaming and the loudest spots, plus "Most replayed". `--top auto` picks how many clips by itself.
+For webcam movement too, `--mode video --analysis low.ts` finds moments from
 webcam movement + loud audio in a low-res copy of the whole stream, like `av.py`
 (make the copy with e.g. `streamlink <link> 360p -o low.ts`).
 
@@ -110,6 +112,7 @@ twitch_vod.py    Twitch VOD details + chat replay + viewers' clips
 events.py        moments from laughing/screaming + on-screen game events (live + ended streams)
 sound_events.py  sound classifier: laugh / scream / cheer / music per second
 screen_events.py on-screen text (OCR), any game: big banners, counter jumps, HUD boxes lighting up
+link_info.py     what a pasted link is: channel, live stream or finished video
 vod_clips.py     clips + shorts from an ENDED stream (Twitch or YouTube link)
 detector.py      scoring + spike detection -> queue/
 cutter.py        cuts clips, captions, vertical versions

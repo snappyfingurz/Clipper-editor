@@ -2,9 +2,10 @@
 
 The editor server (app.py) mounts these routes, so one window does everything:
 
-  Watch    start / stop the clip watcher (ClipWatcher-multi/watch_all.py) for the channels you pick,
-           see each channel's state (waiting for the stream, live, error) and what it's doing,
-           add channels, clip an ended stream (vod_clips.py), check what's installed.
+  Watch    one box for any Twitch / YouTube link (link_info.py says what it is): a channel or live
+           stream is watched (watch_all.py), a finished stream or video is clipped (vod_clips.py).
+           Start / stop the clip watcher for the channels you pick, see each channel's state
+           (waiting for the stream, live, error), add channels, check what's installed.
   Library  every clip the watcher cut, the short it made from it, and your own exports.
            A clip opens in the editor two ways:
              "short"  the automatic short as an editable project (its hook, title, layout, captions)
@@ -16,7 +17,6 @@ Nothing here imports ClipWatcher's modules: it runs them as their own processes.
 """
 from __future__ import annotations
 
-import collections
 import json
 import os
 import re
@@ -82,6 +82,11 @@ def _plain_channel(ch: str) -> str:
     return ch.lstrip("@#").lower()
 
 
+def _key(platform: str, channel: str) -> str:
+    """One id per channel: the same name on Twitch and on YouTube are two channels."""
+    return ("yt:" if platform == "youtube" else "") + _plain_channel(channel)
+
+
 def config_files() -> list[tuple[str, Path]]:
     """(id, config.toml): 'main' is ClipWatcher's own config.toml, the rest are channels/<id>/."""
     if not cw_ok():
@@ -101,13 +106,13 @@ def channel_info(cid: str, path: Path) -> dict:
     stream, sh, paths = cfg.get("stream", {}), cfg.get("shorts", {}), cfg.get("paths", {})
     raw_ch = str(stream.get("channel", cid))
     display = sh.get("display_name") or raw_ch
+    plat = str(stream.get("platform", "twitch")).lower()
     clips = Path(paths.get("clips_dir", "clips"))
     clips = clips if clips.is_absolute() else path.parent / clips
     logs = Path(paths.get("logs_dir", "logs"))
     logs = logs if logs.is_absolute() else path.parent / logs
     return {
-        "id": cid, "channel": raw_ch, "key": _plain_channel(raw_ch), "display": display,
-        "platform": str(stream.get("platform", "twitch")).lower(),
+        "id": cid, "channel": raw_ch, "key": _key(plat, raw_ch), "display": display, "platform": plat,
         "enabled": stream.get("enabled", True) is not False,
         "shorts": sh.get("enabled", True) is not False and "cam_box" in sh,
         "cam_box": sh.get("cam_box"), "cam_share": sh.get("cam_share", 0.38),
@@ -187,10 +192,10 @@ extends = "../../config.toml"
 [stream]
 platform = "{platform}"
 channel = {channel}
-enabled = true
+enabled = {enabled}
 {delay}
 [shorts]
-display_name = {display_q}
+display_name = {folder_q}
 title_name = {display_q}
 game = {game}
 cam_box = [0.0, 0.0, 0.25, 0.25]  # where the webcam is (left, top, width, height as shares of the frame)
@@ -202,7 +207,7 @@ clips_dir = "clips"
 """
 
 
-def add_channel(platform: str, channel: str, display: str, game: str, hashtags: str) -> str:
+def add_channel(platform: str, channel: str, display: str, game: str, hashtags: str, enabled: bool = True) -> str:
     platform = "youtube" if platform == "youtube" else "twitch"
     channel = channel.strip()
     if platform == "twitch":
@@ -211,17 +216,25 @@ def add_channel(platform: str, channel: str, display: str, game: str, hashtags: 
             raise ValueError("A Twitch channel name is 2-25 letters, numbers or _ (the part after twitch.tv/).")
     elif not channel or len(channel) > 200:
         raise ValueError("Give the YouTube channel's @handle, its UC… id or its link.")
+    elif not re.match(r"@|https?://|UC[\w-]{22}$", channel):
+        channel = "@" + channel
     cid = re.sub(r"[^a-z0-9_-]", "", _plain_channel(channel).lower())[:40] or "channel"
-    if any(c["key"] == _plain_channel(channel) for c in all_channels()):
+    others = all_channels()
+    if any(c.get("key") == _key(platform, channel) for c in others):
         raise ValueError(f"{channel} is already in your channels.")
     folder = CW_ROOT / "channels" / cid
     n = 2
     while folder.exists():
         folder, n = CW_ROOT / "channels" / f"{cid}{n}", n + 1
-    display = display.strip() or channel.lstrip("@")
+    display = " ".join(display.split())[:80] or channel.lstrip("@")
+    # the name is also the folder its shorts go to, so two channels can't share one
+    folder_name = display
+    if any(c["display"].lower() == display.lower() for c in others):
+        folder_name = f"{display} ({'YouTube' if platform == 'youtube' else 'Twitch'})"
     text = NEW_CHANNEL.format(platform=platform, channel=toml_value(channel), display=display,
-                              display_q=toml_value(display), game=toml_value(game.strip()),
+                              folder_q=toml_value(folder_name), display_q=toml_value(display), game=toml_value(game.strip()),
                               hashtags=toml_value(hashtags.strip() or f"#{re.sub(r'[^A-Za-z0-9]', '', display)} #fyp"),
+                              enabled=toml_value(enabled),
                               delay="stream_delay = 10\n" if platform == "youtube" else "")
     tomllib.loads(text)
     folder.mkdir(parents=True)
@@ -230,23 +243,11 @@ def add_channel(platform: str, channel: str, display: str, game: str, hashtags: 
 
 
 # =================================================================== watcher ====
-EVENT_RULES = [   # (pattern in a log line, what it means for the channel, how to show it)
-    (re.compile(r"WENT LIVE"), "live", "ok"),
-    (re.compile(r"WENT OFFLINE"), "waiting", "info"),
-    (re.compile(r"recorder started"), "waiting", "info"),
-    (re.compile(r"CLIP SAVED"), None, "ok"),
-    (re.compile(r"SHORT READY"), None, "ok"),
-    (re.compile(r"CLIP READY"), None, "ok"),
-    (re.compile(r"MOMENT queued|VIDEO MOMENT|EVENT MOMENT"), None, "info"),
-    (re.compile(r"MISSING |CONFIG ERROR"), "error", "err"),
-    (re.compile(r"crashed|Traceback|Error:|exited — restarting"), None, "warn"),
-    (re.compile(r"WARNING"), None, "warn"),
+EVENT_RULES = [   # (pattern in a log line, what it means for the channel)
+    (re.compile(r"WENT LIVE"), "live"),
+    (re.compile(r"WENT OFFLINE|recorder started"), "waiting"),
+    (re.compile(r"MISSING |CONFIG ERROR"), "error"),
 ]
-IMPORTANT = re.compile(r"WENT LIVE|WENT OFFLINE|CLIP SAVED|SHORT READY|CLIP READY|MOMENT queued|VIDEO MOMENT|"
-                       r"EVENT MOMENT|MISSING |CONFIG ERROR|crashed|exited — restarting|WARNING|COPIED to|"
-                       r"clip watcher for|all channels stopped|stopping all|moments? found|downloading|"
-                       r"^ended stream|^Stopped|^Finished|failed|recorder started|recorder stopped|chat connected|"
-                       r"warm-up|captions: |no whisper|all stopped|disk: ")
 TAGGED = re.compile(r"^\[([^\]]+?)\s*\] (.*)$")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\s+(\S+)\s+")
 
@@ -254,8 +255,9 @@ STAMP = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\s+(\S+)\s+")
 class Proc:
     """One ClipWatcher program running in the background, its output kept in memory."""
 
-    def __init__(self, kind: str, cmd: list[str], feed, label: str):
-        self.kind, self.label, self.feed = kind, label, feed
+    def __init__(self, kind: str, cmd: list[str], feed, keys: list[str] | None = None, shorts: bool = False):
+        self.kind, self.feed = kind, feed
+        self.keys, self.shorts = keys or [], shorts        # the channels it watches; does it make the shorts too?
         self.started = time.time()
         self.ended: float | None = None
         self.code: int | None = None
@@ -270,10 +272,10 @@ class Proc:
 
     def _pump(self):
         for raw in self.p.stdout:
-            self.feed(self.kind, raw.rstrip("\r\n"))
+            self.feed(self, raw.rstrip("\r\n"))
         self.code = self.p.wait()
         self.ended = time.time()
-        self.feed(self.kind, None)
+        self.feed(self, None)
 
     def alive(self) -> bool:
         return self.p.poll() is None
@@ -305,117 +307,162 @@ class Proc:
 class Studio:
     def __init__(self):
         self.lock = threading.Lock()
-        self.lines: collections.deque = collections.deque(maxlen=4000)
-        self.seq = 0
-        self.watch: Proc | None = None
+        self.watchers: list[Proc] = []           # one per start: a channel can be added while others record
+        self.tags: dict[str, str] = {}           # how a channel is written in the output -> its key
         self.vod: Proc | None = None
+        self.vod_job: dict | None = None         # what the finished-video clipping is doing, for the page
         self.state: dict[str, dict] = {}         # channel key -> {state, msg, since, clips, shorts}
-        self.watch_channels: list[str] = []
         self.make_shorts = True
 
     # --- output ---
-    def feed(self, kind: str, text: str | None):
+    def feed(self, p: Proc, text: str | None):
+        kind = p.kind
         if text is None:
-            p = self.watch if kind == "watch" else self.vod
-            how = "stopped" if p and (p.stopping or p.code == 0) else f"stopped unexpectedly (code {p.code if p else '?'})"
-            self.add("app", f"{'Clip watcher' if kind == 'watch' else 'Ended-stream clipping'} {how}",
-                     "info" if "unexpectedly" not in how else "err")
-            if kind == "watch":
-                with self.lock:
-                    for s in self.state.values():
-                        s.update(state="off", msg="")
+            ok = p.stopping or p.code == 0
+            with self.lock:
+                if kind == "watch":
+                    for k in p.keys:
+                        if k in self.state:
+                            self.state[k].update(state="off" if ok else "error", msg="" if ok else "It stopped unexpectedly. Press Start watching to try again.")
+                elif self.vod_job and p is self.vod:
+                    self.vod_job.update(state="stopped" if p.stopping else "done" if ok else "failed", ended=time.time())
             return
-        tag = "vod" if kind == "vod" else "app"
-        body = text
+        if kind == "vod":
+            self.vod_line(text)
         m = TAGGED.match(text)
-        if m:
-            tag, body = m.group(1).strip(), m.group(2)
-        lvl = "info"
-        for rx, new_state, how in EVENT_RULES:
-            if rx.search(body):
-                lvl = how
-                if new_state and kind == "watch" and _plain_channel(tag) in self.state:
-                    with self.lock:
-                        s = self.state[_plain_channel(tag)]
-                        s.update(state=new_state, since=time.time(),
-                                 msg=STAMP.sub("", body)[:200] if new_state == "error" else "")
-                break
-        if kind == "watch" and _plain_channel(tag) in self.state:
-            s = self.state[_plain_channel(tag)]
-            if "CLIP SAVED" in body:
-                s["clips"] = s.get("clips", 0) + 1
-            if s.get("state") == "starting" and "error" not in body.lower():
-                s["state"] = "waiting"
-        self.add(tag, body, lvl)
-
-    def add(self, tag: str, text: str, lvl: str = "info"):
+        key = self.tags.get(m[1].strip().lower()) if m else None
         with self.lock:
-            self.seq += 1
-            # "2026-12-21 13:32:00 recorder WENT LIVE" -> "recorder: WENT LIVE" (no prefix when it repeats the tag)
-            short = STAMP.sub(lambda m: "" if m.group(1).lower() == tag.lower() else f"{m.group(1)}: ", text)
-            self.lines.append({"n": self.seq, "t": time.time(), "tag": tag, "text": short, "lvl": lvl,
-                               "key": bool(IMPORTANT.search(text)) or lvl in ("ok", "err", "warn")})
+            st = self.state.get(key)
+            if not st:
+                return
+            for rx, new_state in EVENT_RULES:
+                if rx.search(m[2]):
+                    st.update(state=new_state, since=time.time(),
+                              msg=STAMP.sub("", m[2])[:200] if new_state == "error" else "")
+                    return
+            if st["state"] == "starting" and "error" not in m[2].lower():
+                st["state"] = "waiting"
+
+    def vod_line(self, text: str):
+        """Turns vod_clips.py's output into where the job is: step (reading/finding/cutting), n of total, clips made."""
+        body = STAMP.sub("", text).strip()
+        with self.lock:
+            j = self.vod_job
+            if not j or not body:
+                return
+            if m := re.match(r"\[(\d+)/(\d+)\] ", body):
+                j.update(step="cutting", n=int(m[1]), total=int(m[2]))
+                if "already made" in body:
+                    j["had"] += 1
+            elif body.startswith("CLIP READY"):
+                j["made"] += 1
+            elif m := re.search(r"(?:chat replay… |best moments: )(\d+):(\d+):(\d+) of (\d+):(\d+):(\d+)", body):
+                h1, m1, s1, h2, m2, s2 = map(int, m.groups())
+                j.update(step="listening" if "best moments" in body else "reading",
+                         part=min(1.0, (h1 * 3600 + m1 * 60 + s1) / max(1, h2 * 3600 + m2 * 60 + s2)))
+            elif body.startswith("checking the top"):
+                j.update(step="checking", part=None)
+            elif body.startswith("download failed"):
+                j["failed"] += 1
+            j["last"] = body[:300]
 
     # --- control ---
+    def watching(self) -> list[Proc]:
+        return [p for p in self.watchers if p.alive()]
+
+    def watched_keys(self) -> list[str]:
+        return [k for p in self.watching() for k in p.keys]
+
     def start_watch(self, keys: list[str] | None, shorts: bool) -> str:
-        if self.watch and self.watch.alive():
-            raise RuntimeError("The clip watcher is already running.")
+        """Start watching the switched-on channels (or just `keys`) that aren't being watched yet."""
+        if any(p.stopping for p in self.watching()):
+            raise RuntimeError("The clip watcher is still stopping. Try again in a moment.")
         chans = [c for c in all_channels() if "error" not in c and c["enabled"]]
         if keys:
             chans = [c for c in chans if c["key"] in keys]
         if not chans:
             raise RuntimeError("No channels are switched on. Switch one on first.")
-        names = [c["channel"] for c in chans] + (["shorts"] if shorts else [])
+        busy = self.watched_keys()
+        chans = [c for c in chans if c["key"] not in busy]
+        if not chans:
+            return "already"
+        shorts_here = shorts and not any(p.shorts for p in self.watching())    # one shorts maker is enough
+        names = [c["channel"] for c in chans] + (["shorts"] if shorts_here else [])
         with self.lock:
-            self.state = {c["key"]: {"state": "starting", "since": time.time(), "msg": "", "clips": 0} for c in chans}
-        self.watch_channels = [c["key"] for c in chans]
-        self.make_shorts = shorts
-        self.add("app", f"Starting the clip watcher for {', '.join(c['display'] for c in chans) or 'nobody'}"
-                        f"{' + automatic shorts' if shorts else ''}", "ok")
-        self.watch = Proc("watch", [sys.executable, "-u", str(CW_ROOT / "watch_all.py"), *names], self.feed, "watcher")
+            if not busy:
+                self.state = {}
+            for c in chans:
+                self.tags[c["channel"].strip().lower()] = c["key"]
+                self.state[c["key"]] = {"state": "starting", "since": time.time(), "msg": ""}
+        self.make_shorts = shorts or any(p.shorts for p in self.watching())
+        self.watchers = self.watching() + [
+            Proc("watch", [sys.executable, "-u", str(CW_ROOT / "watch_all.py"), *names], self.feed,
+                 [c["key"] for c in chans], shorts_here)]
         return "started"
 
     def stop_watch(self):
-        if self.watch and self.watch.alive():
-            self.add("app", "Stopping the clip watcher: each channel saves what it's cutting first (up to 40 s)…")
-            self.watch.stop()
+        for p in self.watching():
+            p.stop()
 
-    def start_vod(self, link: str, top: int, shorts: bool, cid: str | None):
+    def open_link(self, link: str, top: int, shorts: bool) -> dict:
+        """Whatever was pasted: watch it if it's a channel or a live stream, clip it if it's over."""
+        info = link_info(link)
+        ids = {_key(info["platform"], x) for x in (info["channel"], info.get("channel_id")) if x}
+        c = next((c for c in all_channels() if c.get("key") in ids), None)
+        video = info["kind"] == "video"
+        if video and self.vod and self.vod.alive():
+            raise RuntimeError("Another video is being clipped right now. Wait for it to finish, or stop it.")
+        if not c:           # its clips need a channel to live in (switched off if it's only for this one video)
+            cid = add_channel(info["platform"], info["channel"], info["display"], "", "", enabled=not video)
+            c = get_channel(cid)
+        out = {"kind": info["kind"], "display": c["display"], "title": info.get("title", ""), "live": info["live"],
+               "other_stream": bool(info.get("other_stream")), "channel": c["id"]}
+        if video:
+            self.start_vod(info["link"], top, shorts, c["id"], out["title"] or c["display"])
+            return out
+        if not c["enabled"]:
+            write_config(c["config"], [("stream", "enabled", True)])
+        out["already"] = self.start_watch([c["key"]], shorts) == "already"
+        return out
+
+    def start_vod(self, link: str, top: int, shorts: bool, cid: str, title: str):
+        """top = how many clips, 0 = auto (as many as there are good moments)."""
         if self.vod and self.vod.alive():
-            raise RuntimeError("An ended stream is already being clipped. Wait for it, or stop it.")
-        link = link.strip()
-        if not re.match(r"^(https?://)?(www\.|m\.)?(twitch\.tv/videos/\d+|youtube\.com/(watch\?v=|live/)|youtu\.be/)", link) \
-                and not re.fullmatch(r"\d{6,12}|[\w-]{11}", link):
-            raise RuntimeError("Paste a Twitch video link (twitch.tv/videos/…) or a YouTube video link.")
-        cmd = [sys.executable, "-u", str(CW_ROOT / "vod_clips.py"), link, "--top", str(max(1, min(40, top)))]
+            raise RuntimeError("Another video is being clipped right now. Wait for it to finish, or stop it.")
+        cmd = [sys.executable, "-u", str(CW_ROOT / "vod_clips.py"), link, "--top", str(min(40, top)) if top > 0 else "auto",
+               "--config", str(get_channel(cid)["config"])]
         if not shorts:
             cmd.append("--no-shorts")
-        if cid:
-            cmd += ["--config", str(get_channel(cid)["config"])]
-        self.add("vod", f"Clipping the ended stream {link} (best {top} moments)", "ok")
-        self.vod = Proc("vod", cmd, self.feed, "vod")
+        with self.lock:
+            self.vod_job = {"title": title, "channel": cid, "state": "running", "step": "opening", "part": None,
+                            "n": 0, "total": 0, "made": 0, "had": 0, "failed": 0, "last": "", "ended": None}
+        self.vod = Proc("vod", cmd, self.feed)
 
     def stop_vod(self):
         if self.vod and self.vod.alive():
-            self.add("vod", "Stopping…")
             self.vod.stop()
 
     def shutdown(self):
-        for p in (self.watch, self.vod):
-            if p and p.alive():
-                p.stop()
+        running = [p for p in (*self.watchers, self.vod) if p and p.alive()]
+        for p in running:
+            p.stop()
+        for p in running:
+            if p.alive():
                 try:
                     p.p.wait(timeout=45)
                 except subprocess.TimeoutExpired:
                     pass
 
-    def snapshot(self, after: int) -> dict:
+    def snapshot(self) -> dict:
         with self.lock:
-            lines = [l for l in self.lines if l["n"] > after]
             state = {k: dict(v) for k, v in self.state.items()}
-        return {"lines": lines[-800:], "seq": self.seq, "state": state,
-                "watch": self._proc_info(self.watch), "vod": self._proc_info(self.vod),
-                "watch_channels": self.watch_channels, "make_shorts": self.make_shorts}
+            job = dict(self.vod_job) if self.vod_job else None
+        ws = self.watching()
+        return {"state": state,
+                "watch": {"running": bool(ws), "stopping": any(p.stopping for p in ws),
+                          "started": min((p.started for p in ws), default=None)},
+                "vod": self._proc_info(self.vod), "vod_job": job,
+                "watch_channels": self.watched_keys(), "make_shorts": self.make_shorts}
 
     @staticmethod
     def _proc_info(p: Proc | None) -> dict | None:
@@ -423,6 +470,26 @@ class Studio:
             return None
         return {"running": p.alive(), "stopping": p.stopping and p.alive(), "started": p.started,
                 "ended": p.ended, "code": p.code}
+
+
+def link_info(link: str) -> dict:
+    """Ask ClipWatcher's link_info.py what a pasted link is."""
+    if not link.strip():
+        raise RuntimeError("Paste a Twitch or YouTube link first.")
+    if link.strip().startswith("-") or len(link) > 500:
+        raise RuntimeError("That isn't a Twitch or YouTube link.")
+    try:
+        r = subprocess.run([sys.executable, str(CW_ROOT / "link_info.py"), link.strip()], cwd=str(CW_ROOT), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=90, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"), creationflags=subprocess.CREATE_NO_WINDOW if NT else 0)
+        info = json.loads(r.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Twitch or YouTube took too long to answer. Try again.") from None
+    except (IndexError, ValueError):
+        raise RuntimeError("Couldn't read that link. Try again, or paste the channel's link.") from None
+    if info.get("error"):
+        raise RuntimeError(info["error"])
+    return info
 
 
 studio = Studio()
@@ -497,7 +564,7 @@ def channel_rows() -> list[dict]:
             "clips": len(metas), "clips_today": sum(1 for m in metas if m.get("start_ms", 0) / 1000 >= t0),
             "last_clip": metas[0].get("start_ms", 0) / 1000 if metas else None,
             "shorts": len(shorts), "shorts_today": sum(1 for s in shorts if s["mtime"] >= t0),
-            "url": (f"https://twitch.tv/{c['key']}" if c["platform"] == "twitch" else
+            "url": (f"https://twitch.tv/{_plain_channel(c['channel'])}" if c["platform"] == "twitch" else
                     c["channel"] if c["channel"].startswith("http") else f"https://www.youtube.com/@{c['channel'].lstrip('@')}"),
         })
     return rows
@@ -524,25 +591,30 @@ def setup_checks() -> list[dict]:
         return bool(shutil.which(exe)) or (p.is_absolute() and p.exists()) or (CW_ROOT / exe).exists()
 
     item("streamlink (records live streams)", have(tools.get("streamlink", "streamlink")), "required",
-         "Run setup (below), or: winget install Streamlink.Streamlink")
+         "Press Set up, or: winget install Streamlink.Streamlink")
     item("ffmpeg + ffprobe (cuts the video)", have(tools.get("ffmpeg", "ffmpeg")) and have(tools.get("ffprobe", "ffprobe")),
-         "required", "Run setup (below), or: winget install Gyan.FFmpeg")
+         "required", "Press Set up, or: winget install Gyan.FFmpeg")
     import importlib.util
     cpp = have(tools.get("whisper_cli", "tools/whisper/whisper-cli.exe")) and (CW_ROOT / tools.get(
         "whisper_model", "tools/whisper/models/ggml-small.en.bin")).exists()
     item("Whisper (captions on clips)", cpp or importlib.util.find_spec("whisper") is not None, "recommended",
-         "Run setup (below). Without it clips are made without captions.")
-    item("yt-dlp (ended YouTube streams)", have(tools.get("yt_dlp", "yt-dlp")) or importlib.util.find_spec("yt_dlp") is not None,
-         "optional", "winget install yt-dlp.yt-dlp")
+         "Press Set up. Without it clips are made without captions.")
+    item("faster-whisper (captions in the editor)", importlib.util.find_spec("faster_whisper") is not None, "recommended",
+         "python -m pip install faster-whisper")
+    item("yt-dlp (YouTube videos)", have(tools.get("yt_dlp", "yt-dlp")) or importlib.util.find_spec("yt_dlp") is not None,
+         "recommended", "winget install yt-dlp.yt-dlp")
     edge = [Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft/Edge/Application/msedge.exe",
             Path(os.environ.get("ProgramFiles", "")) / "Microsoft/Edge/Application/msedge.exe"]
     item("Microsoft Edge (draws the hook text)", any(p.exists() for p in edge) or not NT, "required",
          "Install Microsoft Edge: it draws the hook text on shorts.")
-    item("OpenCV (finds the webcam, follows the streamer)", importlib.util.find_spec("cv2") is not None, "recommended",
+    # really load it: OpenCV 5 installs fine but no longer has the face finder
+    cv = subprocess.run([sys.executable, "-c", "import cv2; cv2.CascadeClassifier"], capture_output=True, timeout=60,
+                        creationflags=subprocess.CREATE_NO_WINDOW if NT else 0)
+    item("OpenCV (finds the webcam, follows the streamer)", cv.returncode == 0, "recommended",
          'python -m pip install "opencv-python-headless<5"')
     item("Sound + on-screen events (optional detector)",
          importlib.util.find_spec("onnxruntime") is not None and any((CW_ROOT / "tools" / "sound-model").rglob("*.onnx")),
-         "optional", "Run setup (below).")
+         "optional", "Press Set up.")
     return out
 
 
@@ -555,7 +627,7 @@ def run_setup():
         raise RuntimeError("setup.ps1 is missing from the ClipWatcher folder.")
     py = sys.executable.replace("'", "''")
     cmd = (f"& '{str(script).replace(chr(39), chr(39) * 2)}'; "
-           f"& '{py}' -m pip install --upgrade \"opencv-python-headless<5\"; "
+           f"& '{py}' -m pip install -r '{str(HERE / 'requirements.txt').replace(chr(39), chr(39) * 2)}'; "
            "Write-Host ''; Write-Host 'All done. You can go back to Shorts studio; this window closes in 15 seconds.' -ForegroundColor Green; "
            "Start-Sleep 15")
     subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-Command", cmd],
@@ -719,8 +791,7 @@ def _err(e: Exception, code: int = 400):
 
 
 async def api_studio(req: Request):
-    after = int(req.query_params.get("after", 0) or 0)
-    snap = studio.snapshot(after)
+    snap = studio.snapshot()
     snap["channels"] = await run_in_threadpool(channel_rows)
     snap["cw_found"] = cw_ok()
     snap["cw_dir"] = str(CW_ROOT)
@@ -741,13 +812,17 @@ async def api_watch_stop(req: Request):
     return JSONResponse({"ok": True})
 
 
-async def api_vod_start(req: Request):
+async def api_link(req: Request):
+    """{link, top: a number or "auto", shorts}: starts whatever fits the link and says what it was."""
     b = await _body(req)
     try:
-        studio.start_vod(str(b.get("link", "")), int(b.get("top", 8)), bool(b.get("shorts", True)), b.get("channel") or None)
-    except (RuntimeError, HTTPException, ValueError) as e:
+        top = 0 if b.get("top", "auto") == "auto" else max(1, int(b["top"]))
+        r = await run_in_threadpool(studio.open_link, str(b.get("link", "")), top, bool(b.get("shorts", True)))
+    except HTTPException as e:
+        return _err(Exception(e.detail))
+    except (RuntimeError, ValueError, TypeError, OSError) as e:
         return _err(e)
-    return JSONResponse({"ok": True})
+    return JSONResponse(r)
 
 
 async def api_vod_stop(req: Request):
@@ -762,7 +837,6 @@ async def api_channel_add(req: Request):
                           str(b.get("game", "")), str(b.get("hashtags", "")))
     except (ValueError, OSError) as e:
         return _err(e)
-    studio.add("app", f"Added the channel {b.get('channel')}", "ok")
     return JSONResponse({"id": cid})
 
 
@@ -786,7 +860,7 @@ async def api_channel_update(req: Request):
         write_config(c["config"], changes)
     except (OSError, tomllib.TOMLDecodeError) as e:
         return _err(e)
-    return JSONResponse({"ok": True, "restart": bool(studio.watch and studio.watch.alive())})
+    return JSONResponse({"ok": True, "restart": bool(studio.watching())})
 
 
 async def api_setup(req: Request):
@@ -846,7 +920,7 @@ routes = [
     Route("/api/studio", api_studio),
     Route("/api/studio/watch/start", api_watch_start, methods=["POST"]),
     Route("/api/studio/watch/stop", api_watch_stop, methods=["POST"]),
-    Route("/api/studio/vod/start", api_vod_start, methods=["POST"]),
+    Route("/api/studio/link", api_link, methods=["POST"]),
     Route("/api/studio/vod/stop", api_vod_stop, methods=["POST"]),
     Route("/api/studio/channels", api_channel_add, methods=["POST"]),
     Route("/api/studio/channels/{cid}", api_channel_update, methods=["PUT"]),

@@ -4,13 +4,12 @@
 'use strict';
 
 const SV = {
-  view: null, seq: 0, lines: [], data: null, timer: null, chanKey: '', heroKey: '',
-  full: localStorage.getItem('feedFull') === '1',
+  view: null, data: null, timer: null, chanKey: '', heroKey: '', jobKey: '',
   lib: null, libKey: '', libTimer: null, libChan: localStorage.getItem('libChan') || 'all', libFilter: 'all', libQ: '',
-  checks: null, built: false,
+  built: false,
 };
 const MOODS = { laugh: 'Funny', wow: 'Shocked', agitated: 'Chaotic', hype: 'Hype', spicy: 'Spicy', lw: 'W / L', loud: 'Loud' };
-const STATE_TXT = { off: 'Off', ready: 'Ready', starting: 'Starting', waiting: 'Waiting for stream', live: 'LIVE', error: 'Problem', next: 'On next start' };
+const STATE_TXT = { off: 'Off', ready: 'Ready', starting: 'Starting', waiting: 'Waiting for stream', live: 'LIVE', error: 'Problem', next: 'Not started' };
 
 // ---------------------------------------------------------------- small helpers ----
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -42,7 +41,7 @@ function setView(v) {
   if (v !== 'edit') { if (play.on) playStop(); video.pause(); insEl.pause(); }
   else requestAnimationFrame(() => { if (st.s) { drawAll(); renderTL(); } });     // its size changed while hidden
   clearTimeout(SV.libTimer);
-  if (v === 'watch') { buildWatch(); pollStudio(); if (!SV.checks) loadChecks(); }
+  if (v === 'watch') { buildWatch(); pollStudio(); }
   if (v === 'library') loadLibrary();
   setHint(null);
 }
@@ -55,71 +54,117 @@ document.addEventListener('keydown', (e) => {
 function buildWatch() {
   if (SV.built) return;
   SV.built = true;
-  const vodLink = h('input', { class: 'inp', id: 'vodLink', placeholder: 'https://www.twitch.tv/videos/…  or a YouTube link', autocomplete: 'off' });
-  const vodTop = h('input', { class: 'inp', id: 'vodTop', type: 'number', min: 1, max: 40, value: 8, 'aria-label': 'How many moments' });
-  const vodShorts = h('input', { type: 'checkbox', id: 'vodShorts', checked: true });
-  $('#watchView').replaceChildren(h('div', { class: 'page-in' },
+  const link = h('input', { class: 'inp', id: 'link', placeholder: 'Paste a Twitch or YouTube link', 'aria-label': 'Twitch or YouTube link', autocomplete: 'off', spellcheck: 'false' });
+  const num = h('input', { class: 'inp', id: 'clipNum', type: 'number', min: 1, max: 40, value: localStorage.getItem('clipNum') || 8, 'aria-label': 'How many clips' });
+  num.onchange = () => { num.value = clamp(Math.round(+num.value) || 8, 1, 40); localStorage.setItem('clipNum', num.value); };
+  const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'How many clips' },
+    ...[['auto', 'Auto', 'As many clips as there are good moments'], ['num', 'Number', 'Exactly how many of the best moments to clip']].map(([v, l, hint]) =>
+      h('button', { role: 'radio', 'data-v': v, 'data-hint': hint, onclick: () => setCount(v) }, l)));
+  const setCount = (v) => {
+    localStorage.setItem('clipCount', v); num.hidden = v !== 'num';
+    for (const b of seg.children) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+  };
+  $('#watchView').replaceChildren(h('div', { class: 'page-in stack' },
+    h('div', { class: 'card link-card' },
+      h('h2', {}, 'Paste a link to start clipping'),
+      h('div', { class: 'link-row' }, link, btn('Start', openLink, { cls: 'btn lg primary', ic: 'scissors' })),
+      h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Clips'), seg, num, h('span', { class: 'hint' }, 'A channel, a live stream, or a finished stream or video. Live streams are always clipped as they happen.')),
+      h('div', { id: 'linkMsg', 'aria-live': 'polite' }), h('div', { id: 'vodJob', 'aria-live': 'polite' })),
     h('div', { class: 'card', id: 'hero' }),
-    h('div', { class: 'cols' },
-      h('div', { class: 'stack' },
-        h('div', { class: 'card' },
-          h('h2', {}, 'Channels', h('span', { class: 'grow' }),
-            h('span', { class: 'dim', style: 'font-weight:400;font-size:12px' }, 'Switch a channel on to watch it')),
-          h('div', { class: 'chans', id: 'chans' })),
-        h('div', { class: 'card' },
-          h('h2', {}, 'Clip a stream that already ended'),
-          h('p', { class: 'hint', style: 'margin-top:-6px' }, 'Reads the replay of its chat, finds the moments chat reacted to most and cuts them, the same way as live. Shorts are made from them too.'),
-          h('div', { class: 'form-row' }, vodLink, vodTop),
-          h('div', { class: 'row' }, h('label', { class: 'check' }, vodShorts, 'Make shorts from them'), h('span', { class: 'grow' }),
-            h('span', { class: 'dim', style: 'font-size:12px' }, 'moments'), h('span', { id: 'vodBtns' }))),
-        h('div', { class: 'card' },
-          h('h2', {}, 'Setup', h('span', { class: 'grow' }),
-            btn('Check', () => loadChecks(true), { ic: 'refresh', hint: 'See if this PC is ready' }),
-            btn('Set up', runSetup, { ic: 'import', hint: 'Installs everything the app needs. Safe to run again.' })),
-          h('div', { class: 'setup-state', id: 'checks' }, h('span', { class: 'hint' }, 'Checking…')))),
-      h('div', { class: 'card feed-card' },
-        h('h2', {}, 'Activity', h('span', { class: 'grow' }),
-          h('div', { class: 'seg sm', role: 'radiogroup', 'aria-label': 'What to show' },
-            h('button', { role: 'radio', class: SV.full ? '' : 'on', onclick: () => setFeedFull(false), 'data-hint': 'Only what matters: went live, moments, clips, shorts, problems' }, 'Highlights'),
-            h('button', { role: 'radio', class: SV.full ? 'on' : '', onclick: () => setFeedFull(true), 'data-hint': 'Every line the watcher prints' }, 'Everything'))),
-        h('div', { class: 'feed' + (SV.full ? ' full' : ''), id: 'feed', role: 'log', 'aria-live': 'polite' })))));
-  vodLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') startVod(); });
-  renderFeed(true);
+    h('div', { class: 'card' },
+      h('h2', {}, 'Channels', h('span', { class: 'grow' }),
+        h('span', { class: 'dim', style: 'font-weight:400;font-size:12px' }, 'Switch a channel on to watch it')),
+      h('div', { class: 'chans', id: 'chans' }))));
+  $('#link').nextElementSibling.id = 'linkGo';
+  setCount(localStorage.getItem('clipCount') || 'auto');
+  link.addEventListener('keydown', (e) => { if (e.key === 'Enter') openLink(); });
+  link.addEventListener('paste', () => setTimeout(() => { if (/twitch\.tv\/|youtu\.?be/i.test(link.value)) openLink(); }));   // pasting is enough
 }
 
-function renderWatch(newLines = []) {
+// --- the link box: the server works out what the link is and starts the right thing ---
+const wantShorts = () => localStorage.getItem('autoShorts') !== '0';
+async function openLink() {
+  const box = $('#link'), go = $('#linkGo'), msg = $('#linkMsg');
+  if (go.disabled) return;
+  if (!box.value.trim()) { box.focus(); return setMsg(msg, 'warn', 'Paste a Twitch or YouTube link first.'); }
+  go.disabled = box.disabled = true;
+  setMsg(msg, 'info', 'Checking the link…');
+  const r = await api('/api/studio/link', { method: 'POST', body: { link: box.value, shorts: wantShorts(),
+    top: localStorage.getItem('clipCount') === 'num' ? +$('#clipNum').value || 8 : 'auto' } });
+  go.disabled = box.disabled = false;
+  if (r.error) return setMsg(msg, 'err', r.error);
+  box.value = '';
+  if (r.kind === 'video') setMsg(msg);                    // its progress shows below
+  else {
+    const other = r.other_stream ? ` ${r.display} has more than one live stream on: the channel's main one is recorded.` : '';
+    setMsg(msg, 'ok', r.already ? `${r.display} is already being watched.${other}`
+      : r.live ? `${r.display} is live. Recording now: clips appear in the Library as chat reacts.${other}`
+        : `${r.display} isn't live right now. Clipping starts by itself when they go live, as long as this app stays open.`);
+  }
+  pollStudio();
+}
+function renderJob() {
+  const j = SV.data.vod_job, box = $('#vodJob'); if (!box) return;
+  const key = JSON.stringify([j, SV.data.vod?.stopping]);
+  if (key === SV.jobKey) return;
+  SV.jobKey = key;
+  if (!j) return box.replaceChildren();
+  const t = `“${j.title}”`, clips = (n) => `${n} clip${n === 1 ? '' : 's'}`;
+  if (j.state === 'running') {
+    const pct = j.part != null ? ` ${Math.round(j.part * 100)}%` : '', stopping = SV.data.vod?.stopping;
+    const what = stopping ? 'Stopping…' : { opening: 'Opening the video…', reading: `Reading the chat…${pct}`, listening: `Listening for the best moments…${pct}`,
+      checking: 'Checking the best moments…', cutting: `Making clip ${j.n} of ${j.total}…` }[j.step];
+    const f = j.step === 'cutting' ? (j.n - 1) / j.total : j.part;
+    return box.replaceChildren(h('div', { class: 'vjob' },
+      h('div', { class: 'vjob-t' }, h('b', {}, what), h('div', { class: 'dim' }, j.title)),
+      btn(stopping ? 'Stopping…' : 'Stop', () => api('/api/studio/vod/stop', { method: 'POST' }).then(pollStudio), { cls: 'btn stop', ic: 'stop', disabled: stopping }),
+      h('div', { class: 'bar' + (f == null ? ' busy' : '') }, h('i', { style: f == null ? null : `width:${f * 100}%` }))));
+  }
+  const see = j.made || j.had ? [['See the clips', () => showChannel(j.channel), { cls: 'btn sm primary', ic: 'library' }]] : [];
+  const lost = j.failed ? ` ${clips(j.failed)} couldn't be downloaded.` : '';
+  if (j.state === 'failed') setMsg(box, 'err', `Couldn't clip ${t}.${j.last ? ` ${j.last}` : ''}`, see);
+  else if (j.state === 'stopped') setMsg(box, 'info', `Stopped. ${j.made ? `${clips(j.made)} from ${t} ${j.made === 1 ? 'is' : 'are'} in the Library.` : 'No clips were made.'}`, see);
+  else if (j.made) setMsg(box, 'ok', `Done: ${clips(j.made)} from ${t}.${lost}`, see);
+  else if (j.failed) setMsg(box, 'err', `Couldn't download the clips from ${t}. Try again in a few minutes.`, see);
+  else if (j.had) setMsg(box, 'ok', `The clips from ${t} were already made.`, see);
+  else setMsg(box, 'warn', `No good moments found in ${t}.`);
+}
+function showChannel(id) { SV.libChan = id; localStorage.setItem('libChan', id); SV.libFilter = 'all'; SV.libQ = ''; setView('library'); renderLibrary(); }
+
+function renderWatch() {
   const r = SV.data; if (!r || !SV.built) return;
   // hero: start / stop
   const run = r.watch?.running, stopping = r.watch?.stopping;
   const on = r.channels.filter((c) => c.enabled && !c.error);
-  const heroKey = JSON.stringify([run, stopping, on.length, r.watch_channels, r.make_shorts, r.cw_found, r.watch?.started]);
+  const rest = on.filter((c) => !r.watch_channels.includes(c.key));       // switched on, but not being watched
+  const heroKey = JSON.stringify([run, stopping, on.map((c) => c.display), rest.length, r.watch_channels, r.make_shorts, r.cw_found, r.watch?.started]);
   if (heroKey !== SV.heroKey) {
     SV.heroKey = heroKey;
     const hero = $('#hero');
     if (!r.cw_found) {
       hero.replaceChildren(banner('err', `The ClipWatcher folder wasn't found at ${r.cw_dir}. Put ClipWatcher-multi next to the "clipping" folder (or set CLIPWATCHER_DIR), then restart the app.`));
     } else {
-      const shortsBox = h('input', { type: 'checkbox', id: 'autoShorts', checked: localStorage.getItem('autoShorts') !== '0' });
+      const shortsBox = h('input', { type: 'checkbox', id: 'autoShorts', checked: wantShorts() });
       shortsBox.onchange = () => localStorage.setItem('autoShorts', shortsBox.checked ? '1' : '0');
       const names = (run ? r.watch_channels.map(chanName) : on.map((c) => c.display));
       hero.className = 'card hero' + (run ? (stopping ? ' stopping' : ' running') : '');
       hero.replaceChildren(...[
         h('span', { class: 'big-dot', 'aria-hidden': 'true' }),
         h('div', {},
-          h('h1', {}, stopping ? 'Stopping the clip watcher…' : run ? `Watching ${names.length} channel${names.length === 1 ? '' : 's'}` : 'The clip watcher is off'),
+          h('h1', {}, stopping ? 'Stopping the clip watcher…' : run ? `Watching ${names.length} channel${names.length === 1 ? '' : 's'}` : 'Clip watcher is off'),
           h('div', { class: 'sub' }, run
             ? `${names.join(', ')} · since ${clock(r.watch.started)}${r.make_shorts ? ' · making shorts automatically' : ''}. Keep this app open: closing its window stops recording.`
             : on.length ? `Ready to watch ${names.join(', ')}. It records each stream while it's live, reads chat and cuts the moments chat reacts to.`
-              : 'Switch a channel on below first.')),
+              : 'Paste a link above, or switch a channel on below.')),
         h('span', { class: 'grow' }),
         run ? null : h('label', { class: 'check', 'data-hint': 'Turn each new clip into a vertical short (webcam on top, gameplay below, hook text and captions)' }, shortsBox, 'Make shorts automatically'),
+        run && rest.length && !stopping ? btn(`Watch ${rest.length === 1 ? rest[0].display : `${rest.length} more`} too`, startWatch, { cls: 'btn lg', ic: 'play', hint: 'Starts the channels you switched on since. The ones already recording carry on.' }) : null,
         run ? btn(stopping ? 'Stopping…' : 'Stop', stopWatch, { cls: 'btn lg stop', ic: 'stop', disabled: stopping, hint: 'Stops recording. Clips being cut are finished first.' })
           : btn('Start watching', startWatch, { cls: 'btn lg primary', ic: 'play', disabled: !on.length })].filter(Boolean));
     }
   }
   renderChans();
-  renderVodBtns();
-  if (newLines.length) renderFeed(false, newLines);
+  renderJob();
 }
 
 function chanState(c) {
@@ -127,6 +172,7 @@ function chanState(c) {
   if (c.error) return 'error';
   if (r.watch?.running && r.watch_channels.includes(c.key)) return r.state[c.key]?.state || 'starting';
   if (!c.enabled) return 'off';
+  if (r.state[c.key]?.state === 'error') return 'error';
   return r.watch?.running ? 'next' : 'ready';
 }
 
@@ -135,7 +181,8 @@ function renderChans() {
   const key = JSON.stringify([r.channels, r.state, r.watch?.running, r.watch_channels, Math.floor(Date.now() / 60000)]);
   if (key === SV.chanKey) return;
   SV.chanKey = key;
-  box.replaceChildren(...r.channels.map((c) => {
+  const rank = (c) => r.watch_channels.includes(c.key) ? 0 : c.enabled ? 1 : 2;       // the ones at work come first
+  box.replaceChildren(...[...r.channels].sort((a, b) => rank(a) - rank(b)).map((c) => {
     const s = chanState(c), info = r.state[c.key] || {};
     const sw = h('input', { type: 'checkbox', checked: c.enabled, 'aria-label': `Watch ${c.display}`, disabled: !!c.error });
     sw.onchange = () => setEnabled(c, sw.checked);
@@ -154,23 +201,24 @@ function renderChans() {
         h('label', { class: 'switch', 'data-hint': c.enabled ? 'On: watched when you start. Switch off to skip this channel.' : 'Off: not watched. Switch on to watch it.' }, sw, h('i')),
         h('span', { class: 'dim', style: 'font-size:12px' }, c.enabled ? 'On' : 'Off'),
         h('span', { class: 'grow' }),
-        c.error ? null : btn('', () => { SV.libChan = c.id; localStorage.setItem('libChan', c.id); setView('library'); }, { cls: 'ib', ic: 'library', title: `${c.display}'s clips and shorts` }),
+        c.error ? null : btn('', () => showChannel(c.id), { cls: 'ib', ic: 'library', title: `${c.display}'s clips and shorts` }),
         c.error ? null : btn('', () => chanSheet(c), { cls: 'ib', ic: 'gear', title: `${c.display}'s settings` }),
         c.url ? h('a', { class: 'ib', href: c.url, target: '_blank', rel: 'noopener', 'aria-label': `Open ${c.display}'s channel`, title: `Open ${c.display}'s channel` }, icon('link')) : null));
   }), h('button', { class: 'add-chan', onclick: addChanSheet }, icon('plus'), 'Add a channel'));
 }
 
 async function startWatch() {
-  const r = await api('/api/studio/watch/start', { method: 'POST', body: { shorts: localStorage.getItem('autoShorts') !== '0' } });
+  setMsg($('#linkMsg'));
+  const r = await api('/api/studio/watch/start', { method: 'POST', body: { shorts: wantShorts() } });
   if (r.error) return flashStatus(r.error);
   pollStudio();
 }
-async function stopWatch() { await api('/api/studio/watch/stop', { method: 'POST' }); pollStudio(); }
+async function stopWatch() { setMsg($('#linkMsg')); await api('/api/studio/watch/stop', { method: 'POST' }); pollStudio(); }
 
 async function setEnabled(c, on) {
   const r = await api(`/api/studio/channels/${enc(c.id)}`, { method: 'PUT', body: { enabled: on } });
   if (r.error) { flashStatus(r.error); return pollStudio(); }
-  flashStatus(r.restart ? `${c.display} switched ${on ? 'on' : 'off'}. It takes effect the next time you start the watcher.` : `${c.display} switched ${on ? 'on' : 'off'}`);
+  flashStatus(r.restart ? on ? `${c.display} switched on. Press “Watch ${c.display} too” to start it.` : `${c.display} switched off. If it's being recorded now, that goes on until you press Stop.` : `${c.display} switched ${on ? 'on' : 'off'}`);
   pollStudio();
 }
 
@@ -208,7 +256,7 @@ function addChanSheet() {
   const add = async () => {
     const r = await api('/api/studio/channels', { method: 'POST', body: { platform, channel: chan.value, display: name.value, game: game.value, hashtags: tags.value } });
     if (r.error) return setMsg(msg, 'err', r.error);
-    closeSheet(); flashStatus(`Added. ${SV.data?.watch?.running ? 'Restart the watcher to start watching it.' : 'Press Start watching when you\'re ready.'}`); pollStudio();
+    closeSheet(); flashStatus(`Added. ${SV.data?.watch?.running ? 'Press the “too” button at the top to start watching it.' : 'Press Start watching when you\'re ready.'}`); pollStudio();
   };
   chan.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   openSheet('Add a channel', h('div', { style: 'max-width:520px' },
@@ -218,68 +266,34 @@ function addChanSheet() {
   setTimeout(() => chan.focus(), 30);
 }
 
-// --- ended streams ---
-function renderVodBtns() {
-  const box = $('#vodBtns'); if (!box) return;
-  const v = SV.data.vod, run = v?.running;
-  const k = `${run}|${v?.stopping}`;
-  if (box.dataset.k === k) return;
-  box.dataset.k = k;
-  box.replaceChildren(run ? btn(v.stopping ? 'Stopping…' : 'Stop', () => api('/api/studio/vod/stop', { method: 'POST' }).then(pollStudio), { cls: 'btn stop', ic: 'stop', disabled: v.stopping })
-    : btn('Find the moments', startVod, { cls: 'btn primary', ic: 'scissors' }));
-}
-async function startVod() {
-  const r = await api('/api/studio/vod/start', { method: 'POST', body: { link: $('#vodLink').value, top: +$('#vodTop').value || 8, shorts: $('#vodShorts').checked } });
-  if (r.error) return flashStatus(r.error);
-  flashStatus('Clipping the ended stream: follow it in Activity');
-  pollStudio();
-}
-
-// --- activity feed ---
-function setFeedFull(on) {
-  SV.full = on; localStorage.setItem('feedFull', on ? '1' : '0');
-  const seg = $('#feed').previousElementSibling.querySelector('.seg');
-  [...seg.children].forEach((b, i) => b.classList.toggle('on', (i === 1) === on));
-  $('#feed').classList.toggle('full', on);
-  renderFeed(true);
-}
-function feedLine(l) {
-  const tag = l.tag === 'app' ? 'App' : l.tag === 'vod' ? 'Ended stream' : l.tag === 'shorts' ? 'Shorts' : chanName(l.tag.toLowerCase().replace(/^@/, ''));
-  return h('div', { class: `ln ${l.lvl}${l.key ? ' key' : ''}` }, h('time', {}, clock(l.t)), h('span', { class: 'tag', title: tag }, tag), h('span', { class: 'tx' }, l.text));
-}
-function renderFeed(all, lines) {
-  const f = $('#feed'); if (!f) return;
-  const show = (l) => SV.full || l.key;
-  const nearBottom = f.scrollHeight - f.scrollTop - f.clientHeight < 40;
-  if (all) f.replaceChildren(...SV.lines.filter(show).slice(-600).map(feedLine));
-  else f.append(...lines.filter(show).map(feedLine));
-  while (f.children.length > 800) f.firstChild.remove();
-  if (!f.querySelector('.ln')) f.replaceChildren(h('div', { class: 'none' }, SV.full ? 'Nothing yet.' : 'Nothing yet. When the watcher runs, going live, moments, clips and shorts show up here.'));
-  else f.querySelector('.none')?.remove();
-  if (all || nearBottom) f.scrollTop = f.scrollHeight;
-}
-
 // --- setup ---
-// One line, no tool names: ready, ready with extras missing, or not ready.
+// Lives in the top bar. One word, no tool names; hovering says more.
 // The ClipWatcher folder is the one thing setup cannot fix, so it gets its own wording.
 function setupState(checks) {
   const miss = (need) => checks.filter((c) => !c.ok && c.need === need);
   if (miss('required').some((c) => c.name.startsWith('ClipWatcher')))
-    return { cls: 'bad', ic: 'alert', text: "Can't find the clipping engine. Reinstall the app, keeping its folders together." };
-  if (miss('required').length) return { cls: 'bad', ic: 'alert', text: 'Not ready yet. Press Set up and follow the window that opens.' };
-  if (miss('recommended').length) return { cls: 'warn', ic: 'alert', text: 'Ready. Press Set up once more for the best results.' };
-  return { cls: 'ok', ic: 'check', text: 'All set. This PC is ready.' };
+    return { cls: 'bad', ic: 'alert', text: 'App files missing', more: "Can't find the clipping engine. Reinstall the app, keeping its folders together." };
+  if (miss('required').length) return { cls: 'bad', ic: 'alert', text: 'Not set up yet', more: 'Press Set up and follow the window that opens.' };
+  if (miss('recommended').length) return { cls: 'warn', ic: 'alert', text: 'Set up again', more: 'The app works, but press Set up once more to get everything.' };
+  return { cls: 'ok', ic: 'check', text: 'Ready', more: 'This PC has everything the app needs.' };
+}
+function setupText(cls, ic, text, more) {
+  const el = $('#checks'); el.className = `setup-state ${cls}`; el.dataset.hint = more; el.title = more;
+  el.replaceChildren(...[ic ? icon(ic) : null, h('span', {}, text)].filter(Boolean));
+}
+function buildSetup() {
+  $('#setupBox').append(h('div', { class: 'setup-state', id: 'checks', role: 'status' }),
+    btn('Check', () => loadChecks(true), { cls: 'btn sm', ic: 'refresh', hint: 'See if this PC is ready' }),
+    btn('Set up', runSetup, { cls: 'btn sm', ic: 'import', hint: 'Installs everything the app needs. Safe to run again.' }));
+  loadChecks(true);
 }
 async function loadChecks(force) {
-  if (force) $('#checks')?.replaceChildren(h('span', { class: 'hint' }, 'Checking…'));
+  if (force) setupText('', null, 'Checking…', 'Seeing if this PC is ready');
   const r = await api('/api/studio/setup');
-  if (r.error) return;
-  SV.checks = r.checks;
+  if (r.error) { if (force) setupText('bad', 'alert', "Couldn't check", r.error); return; }
   const s = setupState(r.checks);
-  const el = $('#checks');
-  if (!el) return s;
-  el.className = `setup-state ${s.cls}`;
-  el.replaceChildren(icon(s.ic), h('span', {}, SV.setupTimer && s.cls !== 'ok' ? 'Setting up… this page updates by itself when it’s done.' : s.text));
+  if (SV.setupTimer && s.cls !== 'ok') setupText('', null, 'Setting up…', 'This updates by itself when it’s done.');
+  else setupText(s.cls, s.ic, s.text, s.more);
   return s;
 }
 async function runSetup() {
@@ -299,14 +313,11 @@ async function runSetup() {
 // --- polling ---
 async function pollStudio() {
   clearTimeout(SV.timer);
-  const r = await api(`/api/studio?after=${SV.seq}`);
+  const r = await api('/api/studio');
   if (!r.error) {
-    if (r.seq < SV.seq) { SV.seq = 0; SV.lines = []; SV.timer = setTimeout(pollStudio, 200); return; }   // the app was restarted
-    SV.seq = r.seq; SV.lines.push(...r.lines);
-    if (SV.lines.length > 4000) SV.lines.splice(0, SV.lines.length - 4000);
     SV.data = r;
     navDot();
-    if (SV.view === 'watch') renderWatch(r.lines);
+    if (SV.view === 'watch') renderWatch();
   }
   const busy = r.watch?.running || r.vod?.running;
   SV.timer = setTimeout(pollStudio, SV.view === 'watch' ? (busy ? 1500 : 4000) : busy ? 5000 : 20000);
@@ -373,7 +384,7 @@ function renderClips(main, r) {
   if (!items.length) {
     main.append(h('div', { class: 'lib-empty' }, icon('film', 'xl'),
       h('h2', {}, counts.all ? 'Nothing matches' : 'No clips yet'),
-      h('p', {}, counts.all ? 'Try another filter or search.' : 'Clips appear here as soon as the watcher cuts them: start it in Watch while a channel is live, or clip a stream that already ended.'),
+      h('p', {}, counts.all ? 'Try another filter or search.' : 'Clips appear here as soon as the watcher cuts them: start it in Watch while a channel is live, or paste a link to a finished stream.'),
       counts.all ? null : h('div', { class: 'row center' }, btn('Go to Watch', () => setView('watch'), { cls: 'btn primary', ic: 'broadcast' }))));
   } else main.append(h('div', { class: 'grid' }, ...items.slice(0, 300).map(({ c, cl }) => clipTile(c, cl))));
   const orphans = chans.flatMap((c) => c.other_shorts.map((s) => ({ c, s }))).filter(({ s }) => !q || s.title.toLowerCase().includes(q));
@@ -475,7 +486,6 @@ async function openInEditor(c, cl, mode, reset = false) {
   setView('edit');
   if (reset || st.name === r.name) st.name = null;
   await openVideo(r.name);
-  if (bin === 'import') openBin('clips', false);
   poll(true);
   SV.libKey = '';
 }
@@ -484,5 +494,6 @@ async function openInEditor(c, cl, mode, reset = false) {
 $('#sheetClose').addEventListener('click', () => $('#sheet .sheet-box').classList.remove('wide'));
 new MutationObserver(() => { if ($('#sheet').hidden) $('#sheet .sheet-box').classList.remove('wide'); }).observe($('#sheet'), { attributes: true, attributeFilter: ['hidden'] });
 $('#emptyCard .row')?.append(btn('Open the Library', () => setView('library'), { cls: 'btn', ic: 'library' }));
+buildSetup();
 setView(localStorage.getItem('view') || 'watch');
 if (SV.view !== 'watch') pollStudio();

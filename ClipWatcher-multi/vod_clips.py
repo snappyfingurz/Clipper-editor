@@ -4,12 +4,15 @@ Works for Twitch past broadcasts and YouTube past live streams (or any YouTube v
 
     python vod_clips.py https://www.twitch.tv/videos/2934045907
     python vod_clips.py https://www.youtube.com/watch?v=XXXXXXXXXXX --top 8
+    python vod_clips.py <link> --top auto         # as many clips as the stream has good moments
     python vod_clips.py <link> --dry-run          # only list the moments it would clip
     python vod_clips.py <link> --config channels/clix/config.toml
 
 How it finds moments (--mode):
   chat   (default) downloads the stream's chat replay and runs the SAME detector as live
          clipping (laughs, "NO WAY", emote walls...), using that channel's settings.
+         A video without chat (a normal upload) is searched by its sound instead: laughing,
+         screaming and its loudest spots, plus YouTube's "Most replayed" graph.
   video  no chat needed: webcam movement + loud audio (like av.py) and laughing/screaming +
          on-screen game events (events.py). Needs --analysis, a low-res copy of the whole
          stream (e.g. streamlink <link> 360p -o low.ts).
@@ -334,6 +337,101 @@ def check_events(cfg, plat: str, info: dict, moments: list[dict], how_many: int,
     return sorted(moments, key=lambda m: m["final_score"], reverse=True)
 
 
+def event_moment(cfg, info: dict, r: dict) -> dict:
+    """An EventDetector run (times = seconds into the video) as a moment."""
+    import events
+    base, delay = info["start"], cfg["stream"]["stream_delay"]
+    c = lambda x: int((base + x + delay) * 1000)   # noqa: E731  video second -> "chat time"
+    return {"id": f"ev{int(r['start'])}", "start_ms": c(r["start"]), "end_ms": c(r["end"]),
+            "peak_ms": c(r["peak_t"]), "peak_score": round(r["peak"], 2),
+            "hot_seconds": r["laugh"] + r["scream"] + 5 * len(r["events"]),
+            "intensity": round(3 + min(3.0, r["score"] / 30), 2), "pre_seconds": 6,
+            "unique_reactors": 0, "unique_chatters_10m": 0, "final_score": r["score"],
+            "dominant": r["dominant"], "groups": {"laugh": r["laugh"], "scream": r["scream"],
+                                                  "game": len(r["events"])},
+            "events": [{k: e[k] for k in ("kind", "what", "weight")} for e in r["events"]],
+            "event_summary": events.describe(r), "music_share": r["music_share"],
+            "top_messages": [], "source": "events"}
+
+
+# --------------------------------------------------- no chat: by its sound ----
+def loud_peaks(db: list[float], gap: int = 45) -> list[tuple[int, float]]:
+    """(second, dB above what's normal around it) of the loudest spots, best first, `gap` s apart."""
+    import numpy as np
+    x = np.asarray(db, dtype=float)
+    if len(x) < 5:
+        return []
+    smooth = np.convolve(x, np.ones(3) / 3, mode="same")
+    over = np.array([smooth[i] - np.median(x[max(0, i - 120): i + 121]) for i in range(len(x))])
+    out = []
+    for i in np.argsort(-over):
+        if over[i] <= 0:
+            break
+        if all(abs(int(i) - t) >= gap for t, _ in out):
+            out.append((int(i), float(over[i])))
+    return out
+
+
+def sound_moments(cfg, plat: str, info: dict, want: int, log, block: float = 300) -> list[dict]:
+    """For videos without chat: listens to the whole thing (sound only, nothing is saved) for
+    laughing/screaming, and fills up to `want` with its loudest spots."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import numpy as np
+
+    import events
+    import sound_events
+    base, delay, total = info["start"], cfg["stream"]["stream_delay"], info["duration"] or 0
+    c = lambda t: int((base + t + delay) * 1000)   # noqa: E731  video second -> "chat time"
+
+    def plain(t, a, b, score, **more):
+        return {"id": f"snd{int(t)}", "start_ms": c(a), "end_ms": c(b), "peak_ms": c(t), "peak_score": round(score, 2),
+                "hot_seconds": 20, "intensity": 3.5, "unique_reactors": 0, "unique_chatters_10m": 0,
+                "final_score": round(score, 1), "dominant": "loud", "groups": {}, "top_messages": [],
+                "source": "sound", **more}
+    if total <= 45:                                  # too short to pick from: take all of it
+        return [plain(total / 2, 0, total, 50.0, pre_seconds=0, max_seconds=max(3, total))]
+    src = media_inputs(cfg, plat, info, None, log, low=True)[-1]
+    tagger = None if sound_events.available(cfg) else sound_events.tagger(cfg)
+    runs, db = [], []
+    det = events.EventDetector(cfg, runs.append)
+    starts = [i * block for i in range(int(np.ceil(total / block)))]
+
+    def load(t):
+        for attempt in (0, 1):
+            try:
+                return sound_events.load_audio(cfg["tools"]["ffmpeg"], src["url"], t, min(block, total - t), input_args(src))
+            except (RuntimeError, subprocess.SubprocessError):
+                if attempt:
+                    raise
+    with ThreadPoolExecutor(3) as pool:              # a few parts at once: downloading is the slow bit
+        for t, job in zip(starts, [pool.submit(load, t) for t in starts]):
+            n = int(min(block, total - t))
+            log.info("listening for the best moments: %s of %s", hms(t), hms(total))
+            try:
+                wave = job.result()
+            except (RuntimeError, subprocess.SubprocessError) as e:
+                log.info("couldn't listen to the part at %s: %s", hms(t), str(e)[-200:])
+                db += [-60.0] * n
+                continue
+            for s in range(n):
+                part = wave[s * sound_events.SR:(s + 1) * sound_events.SR]
+                db.append(20 * float(np.log10(max(1e-3, np.sqrt(np.mean(part ** 2))))) if len(part) else -60.0)
+            if tagger:
+                events.run_detector(cfg, tagger.per_second(wave), [], t, det, seconds=n)
+    det.flush()
+    out = [event_moment(cfg, info, r) for r in runs]
+    found = len(out)
+    floor = min((m["final_score"] for m in out), default=20.0)
+    for t, over in loud_peaks(db):
+        if len(out) >= max(want, found):
+            break
+        if all(abs(c(t) - m["peak_ms"]) > 45_000 for m in out):     # always ranked below real laughs and screams
+            out.append(plain(t, max(0, t - 8), t + 8, floor * min(0.9, over / 20)))
+    log.info("by sound: %d moments found (%d with laughing or screaming)", len(out), found)
+    return out
+
+
 def scan_events(cfg, analysis: Path, info: dict, log, block: float = 600) -> list[dict]:
     """--mode video: laughing/screaming + on-screen events over the WHOLE low-res copy,
     10 minutes at a time (the screen part is slow on long streams: ~0.1 s per changed second)."""
@@ -360,20 +458,7 @@ def scan_events(cfg, analysis: Path, info: dict, log, block: float = 600) -> lis
         events.run_detector(cfg, sound, evs, t, det, seconds=int(dur))
         t += dur
     det.flush()
-    base, delay = info["start"], cfg["stream"]["stream_delay"]
-    out = []
-    for r in runs:
-        c = lambda x: int((base + x + delay) * 1000)   # noqa: E731  video second -> "chat time"
-        out.append({"id": f"ev{int(r['start'])}", "start_ms": c(r["start"]), "end_ms": c(r["end"]),
-                    "peak_ms": c(r["peak_t"]), "peak_score": round(r["peak"], 2),
-                    "hot_seconds": r["laugh"] + r["scream"] + 5 * len(r["events"]),
-                    "intensity": round(3 + min(3.0, r["score"] / 30), 2), "pre_seconds": 6,
-                    "unique_reactors": 0, "unique_chatters_10m": 0, "final_score": r["score"],
-                    "dominant": r["dominant"], "groups": {"laugh": r["laugh"], "scream": r["scream"],
-                                                          "game": len(r["events"])},
-                    "events": [{k: e[k] for k in ("kind", "what", "weight")} for e in r["events"]],
-                    "event_summary": events.describe(r), "music_share": r["music_share"],
-                    "top_messages": [], "source": "events"})
+    out = [event_moment(cfg, info, r) for r in runs]
     log.info("laugh/scream/screen scan: %d moments", len(out))
     return out
 
@@ -502,12 +587,35 @@ def cut_ytdlp(cfg, plat: str, info: dict, quality: str | None, start: float, dur
 
 
 # ------------------------------------------------------------------- main ----
+AUTO_MIN = 3
+
+
+def top_arg(s: str) -> int:
+    """--top: a number, or "auto" (0)."""
+    return 0 if s.strip().lower() == "auto" else max(1, int(s))
+
+
+def auto_cap(duration: float) -> int:
+    """--top auto: at most this many clips, by how long the video is (5 to 20)."""
+    return max(5, min(20, round(4 * (duration or 0) / 3600) + 2))
+
+
+def auto_pick(moments: list[dict], cap: int) -> list[dict]:
+    """--top auto: every clearly good moment, but at least AUTO_MIN if there are that many.
+    `moments` come best first."""
+    if not moments:
+        return []
+    bar = moments[0]["final_score"] * 0.1
+    good = [m for m in moments if not m.get("loosened") and m["final_score"] >= bar]
+    return good[:cap] if len(good) >= AUTO_MIN else moments[:AUTO_MIN]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("link", nargs="?", help="Twitch VOD or YouTube video link (or id)")
     ap.add_argument("--vod", help="same as link (older name)")
     ap.add_argument("--config", help="channel config (default: the one matching the stream's channel)")
-    ap.add_argument("--top", type=int, default=12, help="how many moments to clip (default 12)")
+    ap.add_argument("--top", type=top_arg, default=12, help='how many moments to clip (default 12), or "auto"')
     ap.add_argument("--mode", choices=("chat", "video"), default="chat")
     ap.add_argument("--analysis", help="--mode video: low-res copy of the whole stream")
     ap.add_argument("--quality", help="Twitch: streamlink quality (default 1080p60). YouTube: yt-dlp format")
@@ -546,6 +654,11 @@ def main():
     log.info("settings from %s", Path(cfg_path).relative_to(ROOT) if ROOT in Path(cfg_path).parents else cfg_path)
 
     # ---- find moments
+    auto = not args.top
+    if auto:
+        args.top = auto_cap(info["duration"])
+    want = AUTO_MIN if auto else args.top
+    by_sound = False
     if args.mode == "video":
         if not args.analysis:
             sys.exit("--mode video needs --analysis <low-res copy of the stream>")
@@ -559,11 +672,17 @@ def main():
     else:
         try:
             msgs = load_chat(cfg, plat, info, tag, log)
-        except Exception as e:  # noqa: BLE001 — explain, then stop
-            sys.exit(f"Couldn't get the chat replay: {e}\n"
-                     "No chat? Try --mode video with --analysis <low-res copy>.")
-        moments = chat_moments_at_least(cfg, msgs, args.top, log)
+        except Exception as e:  # noqa: BLE001 — no chat is normal for uploads: use the sound
+            log.info("no chat to read (%s)", e)
+            msgs = []
+        moments = chat_moments_at_least(cfg, msgs, want, log)
         log.info("chat: %d moments found in %d messages", len(moments), len(msgs))
+        if not moments:
+            by_sound = True
+            try:
+                moments = sound_moments(cfg, plat, info, args.top, log)
+            except Exception as e:  # noqa: BLE001 — "most replayed" / viewers' clips may still find some
+                log.info("couldn't search by sound: %s", e)
     if plat == "twitch" and not args.no_viewer_clips:
         import twitch_vod
         try:
@@ -580,13 +699,20 @@ def main():
                 m["replayed"] = round(v, 2)
                 m["final_score"] = round(m["final_score"] * (1 + v), 1)
     moments.sort(key=lambda m: m["final_score"], reverse=True)
-    if args.mode == "chat" and not args.no_events and cfg.get("events", {}).get("check_ended_streams", True):
+    if args.mode == "chat" and not by_sound and not args.no_events and cfg.get("events", {}).get("check_ended_streams", True):
         moments = check_events(cfg, plat, info, moments, 2 * args.top, log)
-    chosen = moments[:args.top]
-    if hm_on and len(chosen) < args.top:
+    chosen = auto_pick(moments, args.top) if auto else moments[:args.top]
+    if hm_on and by_sound:           # no chat: what people rewatched is the best sign there is
+        hot = []
+        for h in heatmap_moments(cfg, info) if info["duration"] > 45 else []:   # shorter: one clip, all of it
+            if len(hot) < max(want, args.top // 2) and all(abs(h["peak_ms"] - k["peak_ms"]) > 45_000 for k in hot):
+                hot.append(h)
+        rest = [m for m in chosen if all(abs(m["peak_ms"] - h["peak_ms"]) > 45_000 for h in hot)]
+        chosen = (hot + rest)[:args.top]
+    elif hm_on and len(chosen) < want:
         taken = [m["peak_ms"] for m in chosen]
         for h in heatmap_moments(cfg, info):
-            if len(chosen) >= args.top:
+            if len(chosen) >= want:
                 break
             if all(abs(h["peak_ms"] - t) > 60_000 for t in taken):
                 chosen.append(h)

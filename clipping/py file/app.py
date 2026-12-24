@@ -3,10 +3,9 @@
     python app.py            (or double-click "Start Shorts Studio.bat")  ->  http://localhost:8501
 
 The page (web/) shows a live preview drawn straight from the original video, so it plays,
-pauses and seeks instantly. This server does the heavy work: Google Drive downloads,
-captions (Whisper), hook ideas (hooks.py), the hook image and the final render (make_shorts.py).
+pauses and seeks instantly. This server does the heavy work: captions (Whisper), hook ideas (hooks.py), the hook image and the final render (make_shorts.py).
 
-Files: clips go to "drive downloads/", each with its settings (<video>.edit.json) and captions
+Files: clips to edit are in "drive downloads/", each with its settings (<video>.edit.json) and captions
 (<video>.srt). Music / sound effects go to "audio downloads/". Finished shorts + post captions
 go to "ready to upload/".
 """
@@ -22,8 +21,6 @@ import re
 import subprocess
 import sys
 import threading
-import time
-import urllib.parse
 import uuid
 import zlib
 from array import array
@@ -337,105 +334,6 @@ def transcribe(video: Path, size: str, max_words: int) -> tuple[list, str]:
     raise MemoryError(err[-300:])
 
 
-# ----------------------------------------------------------- google drive ----
-def parse_drive(url: str) -> tuple[str, str] | None:
-    """('file' | 'folder', id) from any usual Google Drive link, or None."""
-    m = re.search(r"/folders/([\w-]{10,})", url)
-    if m:
-        return "folder", m[1]
-    m = re.search(r"/file/d/([\w-]{10,})", url) or re.search(r"[?&]id=([\w-]{10,})", url)
-    return ("file", m[1]) if m else None
-
-
-_folder_cache: dict[tuple[str, str], tuple[float, list]] = {}
-
-
-def kind_dir(kind: str) -> Path:
-    return AUDIO_DIR if kind == "audio" else DL_DIR
-
-
-def kind_exts(kind: str) -> set[str]:
-    return AUDIO_EXT if kind == "audio" else VIDEO_EXT
-
-
-def list_drive_folder(folder_id: str, kind: str = "video") -> list[dict]:
-    """Videos (or audio files) in a shared folder (names + ids), without downloading anything.
-    Cached 5 minutes."""
-    hit = _folder_cache.get((folder_id, kind))
-    if hit and time.time() - hit[0] < 300:
-        return hit[1]
-    import gdown
-    items = gdown.download_folder(id=folder_id, output=str(kind_dir(kind)), quiet=True, use_cookies=False,
-                                  skip_download=True) or []
-    files = [{"id": f.id, "name": Path(f.path).name} for f in items
-             if Path(f.path).suffix.lower() in kind_exts(kind)]
-    _folder_cache[(folder_id, kind)] = (time.time(), files)
-    return files
-
-
-class Downloader:
-    """Background Drive downloads, several at once, so you can keep editing meanwhile.
-    Google slows each single connection down after a while; parallel ones add up."""
-    URL = "https://drive.usercontent.google.com/download"
-
-    def __init__(self, workers: int = 4):
-        self.pool = ThreadPoolExecutor(max_workers=workers)
-        self.jobs: dict[str, dict] = {}
-        self.lock = threading.Lock()
-
-    def add(self, file_id: str, name: str | None = None, kind: str = "video") -> bool:
-        with self.lock:
-            j = self.jobs.get(file_id)
-            if j and j["state"] in ("queued", "downloading"):
-                return False
-            self.jobs[file_id] = {"name": name or file_id, "got": 0, "total": 0, "speed": 0.0,
-                                  "state": "queued", "err": "", "kind": kind}
-        self.pool.submit(self._run, file_id)
-        return True
-
-    def _run(self, fid: str):
-        import requests
-        j = self.jobs[fid]
-        j["state"] = "downloading"
-        part = None
-        try:
-            with requests.get(self.URL, params={"id": fid, "export": "download", "confirm": "t"},
-                              stream=True, timeout=60) as r:
-                r.raise_for_status()
-                if "text/html" in r.headers.get("Content-Type", ""):
-                    raise RuntimeError("Google refused it: not shared publicly, or this file hit "
-                                       "Google's daily download limit (try again tomorrow)")
-                cd = r.headers.get("Content-Disposition", "")
-                m = re.search(r"filename\*=UTF-8''([^;]+)", cd) or re.search(r'filename="([^"]+)"', cd)
-                if m:
-                    j["name"] = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", urllib.parse.unquote(m[1]))
-                j["total"] = int(r.headers.get("Content-Length") or 0)
-                dest = kind_dir(j["kind"])
-                dest.mkdir(parents=True, exist_ok=True)
-                out = dest / j["name"]
-                part = out.with_name(out.name + f".{fid[:6]}.part")
-                t0 = time.time()
-                with open(part, "wb") as f:
-                    for chunk in r.iter_content(1 << 20):
-                        f.write(chunk)
-                        j["got"] += len(chunk)
-                        j["speed"] = j["got"] / max(0.5, time.time() - t0)
-                os.replace(part, out)
-                j["state"] = "done"
-        except Exception as e:
-            j["state"], j["err"] = "failed", str(e)[:200]
-            if part:
-                part.unlink(missing_ok=True)
-
-
-downloader = Downloader()
-
-
-def have_names(kind: str = "video") -> set[str]:
-    d = kind_dir(kind)
-    return {p.name for p in d.iterdir()} if d.exists() else set()
-
-
 # ---------------------------------------------------------------- renders ----
 renders: dict[str, dict] = {}
 render_pool = ThreadPoolExecutor(max_workers=1)      # one at a time: each one uses every CPU core
@@ -490,7 +388,6 @@ async def body(req: Request) -> dict:
 
 async def api_state(req: Request):
     return JSONResponse({"videos": list_videos(), "audio": list_audio(), "media": list_media(),
-                         "downloads": list(downloader.jobs.values()),
                          "renders": renders})
 
 
@@ -585,48 +482,6 @@ async def api_render(req: Request):
     return JSONResponse({"job": jid})
 
 
-async def api_drive_open(req: Request):
-    b = await body(req)
-    kind = "audio" if b.get("kind") == "audio" else "video"
-    url = str(b.get("url", "")).strip()
-    kid = parse_drive(url)
-    if not kid:
-        return JSONResponse({"error": "That doesn't look like a Google Drive file or folder link."}, 400)
-    if kid[0] == "file":
-        return JSONResponse({"kind": "file", "id": kid[1]})
-    try:
-        files = await run_in_threadpool(list_drive_folder, kid[1], kind)
-    except Exception as e:
-        return JSONResponse({"kind": "folder", "id": kid[1],
-                             "error": "Couldn't read the folder. Check that it's shared as 'Anyone with the "
-                                      f"link'.\n\nDetails: {str(e)[:200]}"})
-    have = have_names(kind)
-    return JSONResponse({"kind": "folder", "id": kid[1],
-                         "files": [dict(f, have=f["name"] in have) for f in files]})
-
-
-async def api_drive_download(req: Request):
-    """{"files": [{id, name}]} to fetch those, or {"url": ...} to fetch everything at a link."""
-    b = await body(req)
-    kind = "audio" if b.get("kind") == "audio" else "video"
-    have = have_names(kind)
-    files = b.get("files")
-    if files is None:
-        kid = parse_drive(str(b.get("url", "")))
-        if not kid:
-            return JSONResponse({"error": "That doesn't look like a Google Drive file or folder link."}, 400)
-        if kid[0] == "file":
-            downloader.add(kid[1], kind=kind)
-            return JSONResponse({"queued": 1, "skipped": 0})
-        try:
-            files = await run_in_threadpool(list_drive_folder, kid[1], kind)
-        except Exception as e:
-            return JSONResponse({"error": "Couldn't read the folder. Check that it's shared as 'Anyone with the "
-                                          f"link'.\n\n{str(e)[:200]}"}, 400)
-    n = sum(downloader.add(f["id"], f.get("name"), kind) for f in files if f.get("name") not in have)
-    return JSONResponse({"queued": n, "skipped": len(files) - n})
-
-
 async def media_src(req: Request):
     return FileResponse(video_path(req.path_params["name"]))       # supports seeking (Range requests)
 
@@ -647,17 +502,23 @@ async def media_strip(req: Request):
 
 
 async def api_media_upload(req: Request):
-    """Body = the file's bytes, ?name=<its file name>. Saved into the media library (a new name if taken)."""
+    """Body = the file's bytes, ?name=<its file name>. Videos and photos go into the media library, sounds
+    into the audio folder; with ?as=clip a video becomes a clip to edit. A new name if it's taken."""
     raw = Path(req.query_params.get("name", "")).name.strip()
     stem, ext = Path(raw).stem, Path(raw).suffix.lower()
-    if not stem or ext not in VIDEO_EXT | IMAGE_EXT:
-        return JSONResponse({"error": f"'{raw}' isn't a video or photo this editor can use "
-                                      f"({', '.join(sorted(VIDEO_EXT | IMAGE_EXT))})."}, 400)
+    if not stem or ext not in VIDEO_EXT | IMAGE_EXT | AUDIO_EXT:
+        return JSONResponse({"error": f"'{raw}' isn't a video, photo or sound this editor can use "
+                                      f"({', '.join(sorted(VIDEO_EXT | IMAGE_EXT | AUDIO_EXT))})."}, 400)
+    as_clip = req.query_params.get("as") == "clip"
+    if as_clip and ext not in VIDEO_EXT:
+        return JSONResponse({"error": f"'{raw}' isn't a video, so it can't be a clip to edit."}, 400)
+    kind = "audio" if ext in AUDIO_EXT else "image" if ext in IMAGE_EXT else "clip" if as_clip else "video"
+    base = AUDIO_DIR if kind == "audio" else DL_DIR if kind == "clip" else MEDIA_DIR
     stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", stem)[:120]
-    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    p, n = MEDIA_DIR / f"{stem}{ext}", 2
+    base.mkdir(parents=True, exist_ok=True)
+    p, n = base / f"{stem}{ext}", 2
     while p.exists():
-        p, n = MEDIA_DIR / f"{stem} ({n}){ext}", n + 1
+        p, n = base / f"{stem} ({n}){ext}", n + 1
     tmp = p.with_name(p.name + ".part")
     try:
         with open(tmp, "wb") as f:
@@ -667,11 +528,12 @@ async def api_media_upload(req: Request):
     except Exception as e:
         tmp.unlink(missing_ok=True)
         return JSONResponse({"error": f"Upload failed: {e}"}, 500)
-    return JSONResponse({"name": p.name, "kind": "image" if ext in IMAGE_EXT else "video"})
+    return JSONResponse({"name": p.name, "kind": kind})
 
 
 async def api_media_delete(req: Request):
-    p = media_file("media", req.path_params["name"])
+    name = req.path_params["name"]
+    p = audio_path(name) if req.query_params.get("kind") == "audio" else media_file("media", name)
     p.unlink(missing_ok=True)
     return JSONResponse({"ok": True})
 
@@ -754,8 +616,6 @@ app = Starlette(routes=[
     Route("/api/video/{name}/suggest", api_suggest, methods=["POST"]),
     Route("/api/video/{name}/render", api_render, methods=["POST"]),
     Route("/api/hook.png", api_hook_png),
-    Route("/api/drive/open", api_drive_open, methods=["POST"]),
-    Route("/api/drive/download", api_drive_download, methods=["POST"]),
     Route("/media/src/{name}", media_src),
     Route("/media/out/{name}", media_out),
     Route("/media/audio/{name}", media_audio),
@@ -777,7 +637,8 @@ studio.ctx.safe_filename = ms.safe_filename
 
 
 if __name__ == "__main__":
-    for flag, var in (("--dl-dir", "DL_DIR"), ("--out-dir", "OUT_DIR"), ("--audio-dir", "AUDIO_DIR")):     # other folders (for testing)
+    for flag, var in (("--dl-dir", "DL_DIR"), ("--out-dir", "OUT_DIR"), ("--audio-dir", "AUDIO_DIR"),
+                      ("--media-dir", "MEDIA_DIR")):     # other folders (for testing)
         if flag in sys.argv:
             globals()[var] = Path(sys.argv[sys.argv.index(flag) + 1]).resolve()
     if "--cw-dir" in sys.argv:                                                     # another ClipWatcher folder
